@@ -1533,6 +1533,37 @@ function renderAIModelList() {
   });
 }
 
+function positionAIModelPopup() {
+  if (aiModelPopup.hidden) return;
+  const rect = btnAIModelPlus.getBoundingClientRect();
+  const gap = 8;
+  aiModelPopup.style.visibility = 'hidden';
+  const popupW = aiModelPopup.offsetWidth;
+  const popupH = aiModelPopup.offsetHeight;
+  const spaceAbove = rect.top;
+  const spaceBelow = window.innerHeight - rect.bottom;
+
+  let top, left;
+  if (spaceAbove >= popupH + gap || spaceAbove >= spaceBelow) {
+    top = rect.top - popupH - gap;
+  } else {
+    top = rect.bottom + gap;
+  }
+  left = rect.left;
+
+  if (left + popupW > window.innerWidth - 8) {
+    left = Math.max(8, window.innerWidth - popupW - 8);
+  }
+  if (top < 8) top = 8;
+  if (top + popupH > window.innerHeight - 8) {
+    top = Math.max(8, window.innerHeight - popupH - 8);
+  }
+
+  aiModelPopup.style.left = left + 'px';
+  aiModelPopup.style.top = top + 'px';
+  aiModelPopup.style.visibility = '';
+}
+
 function openAISettings(id) {
   const preset = AI_PRESETS[id];
   const conf = aiConfig.configs[id];
@@ -2060,8 +2091,12 @@ btnAI.addEventListener('click', () => {
 
 btnAIModelPlus.addEventListener('click', (e) => {
   e.stopPropagation();
-  aiModelPopup.hidden = !aiModelPopup.hidden;
-  if (!aiModelPopup.hidden) renderAIModelList();
+  const willShow = aiModelPopup.hidden;
+  aiModelPopup.hidden = !willShow;
+  if (willShow) {
+    renderAIModelList();
+    positionAIModelPopup();
+  }
 });
 
 btnAISend.addEventListener('click', sendAIMessage);
