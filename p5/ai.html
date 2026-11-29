@@ -1172,6 +1172,7 @@ function renderImageList() {
 function attachRenameHandlers(item, nameEl, img) {
   let lpTimer = null;
   let lpTriggered = false;
+  let pendingFocusInput = null;
 
   const startRename = () => {
     if (nameEl.querySelector('input')) return;
@@ -1184,19 +1185,19 @@ function attachRenameHandlers(item, nameEl, img) {
     input.value = currentName;
     nameEl.textContent = '';
     nameEl.appendChild(input);
-    input.focus();
-    input.select();
+    pendingFocusInput = input;
 
     let finished = false;
-    const cancelAll = (save) => {
+    const finish = (save) => {
       if (finished) return;
       finished = true;
       nameEl.dataset.renaming = '';
-      const raw = input.value;
+      pendingFocusInput = null;
       if (!save) {
         renderImageList();
         return;
       }
+      const raw = input.value;
       const newName = sanitizeRename(raw, currentName);
       if (newName && newName !== currentName) {
         doRenameImage(currentName, newName);
@@ -1205,14 +1206,14 @@ function attachRenameHandlers(item, nameEl, img) {
       }
     };
 
-    input.addEventListener('blur', () => cancelAll(true));
+    input.addEventListener('blur', () => finish(true));
     input.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') { e.preventDefault(); input.blur(); }
-      else if (e.key === 'Escape') {
+      if (e.key === 'Enter') {
         e.preventDefault();
-        finished = true;
-        nameEl.dataset.renaming = '';
-        renderImageList();
+        input.blur();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        finish(false);
       }
     });
     input.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -1223,6 +1224,7 @@ function attachRenameHandlers(item, nameEl, img) {
     if (e.button !== undefined && e.button !== 0) return;
     lpTriggered = false;
     lpTimer = setTimeout(() => {
+      lpTimer = null;
       lpTriggered = true;
       startRename();
     }, 500);
@@ -1231,9 +1233,24 @@ function attachRenameHandlers(item, nameEl, img) {
   const cancelLP = () => {
     if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; }
   };
-  nameEl.addEventListener('pointerup', cancelLP);
-  nameEl.addEventListener('pointercancel', cancelLP);
-  nameEl.addEventListener('pointermove', cancelLP);
+
+  nameEl.addEventListener('pointerup', () => {
+    cancelLP();
+    if (pendingFocusInput) {
+      const inp = pendingFocusInput;
+      pendingFocusInput = null;
+      try {
+        inp.focus();
+        inp.select();
+      } catch (_) {}
+    }
+  });
+
+  nameEl.addEventListener('pointercancel', () => {
+    cancelLP();
+    pendingFocusInput = null;
+  });
+
   nameEl.addEventListener('pointerleave', cancelLP);
 
   nameEl.addEventListener('click', (e) => {
@@ -1243,12 +1260,6 @@ function attachRenameHandlers(item, nameEl, img) {
       lpTriggered = false;
     }
   }, true);
-
-  nameEl.addEventListener('dblclick', (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    startRename();
-  });
 
   nameEl.addEventListener('contextmenu', (e) => e.preventDefault());
 }
