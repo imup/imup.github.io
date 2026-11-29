@@ -139,16 +139,16 @@
       <span>支持图片输入（多模态）</span>
     </label>
     <div class="ai-modal__hint">不确定就都勾上，出错时会自动降级并提示</div>
-    <div class="ai-modal__test">
-      <button class="ai-modal__btn" id="aiModalTest" type="button" disabled>测试连接</button>
-      <span class="ai-modal__test-result" id="aiModalTestResult"></span>
-    </div>
-    <div class="ai-modal__actions">
-      <button class="ai-modal__btn ai-modal__btn--danger" id="aiModalDelete" type="button" hidden>删除配置</button>
-      <span class="spacer"></span>
-      <button class="ai-modal__btn" id="aiModalCancel" type="button">取消</button>
-      <button class="ai-modal__btn ai-modal__btn--primary" id="aiModalSave" type="button">保存并选中</button>
-    </div>
+    <div class="ai-modal__test-result-row" id="aiModalTestResultRow" hidden>
+  <span class="ai-modal__test-result" id="aiModalTestResult"></span>
+</div>
+<div class="ai-modal__actions">
+  <button class="ai-modal__btn ai-modal__btn--danger" id="aiModalDelete" type="button" hidden>删除配置</button>
+  <button class="ai-modal__btn" id="aiModalTest" type="button" disabled>测试连接</button>
+  <span class="spacer"></span>
+  <button class="ai-modal__btn" id="aiModalCancel" type="button">取消</button>
+  <button class="ai-modal__btn ai-modal__btn--primary" id="aiModalSave" type="button">保存并选中</button>
+</div>
   </div>
 </div>
 
