@@ -63,6 +63,7 @@ const aiModalTools = $('aiModalTools');
 const aiModalVision = $('aiModalVision');
 const aiModalTest = $('aiModalTest');
 const aiModalTestResult = $('aiModalTestResult');
+const aiModalTestResultRow = $('aiModalTestResultRow');
 const aiModalDelete = $('aiModalDelete');
 const aiModalCancel = $('aiModalCancel');
 const aiModalSave = $('aiModalSave');
@@ -1591,11 +1592,16 @@ function closeAISettings() {
 }
 
 function showModalTestResult(type, msg) {
-  aiModalTestResult.className = 'ai-modal__test-result';
-  if (!msg) { aiModalTestResult.textContent = ''; return; }
-  if (type === 'ok') aiModalTestResult.classList.add('is-ok');
-  else if (type === 'err') aiModalTestResult.classList.add('is-err');
-  else if (type === 'loading') aiModalTestResult.classList.add('is-loading');
+  aiModalTestResultRow.className = 'ai-modal__test-result-row';
+  if (!msg) {
+    aiModalTestResultRow.hidden = true;
+    aiModalTestResult.textContent = '';
+    return;
+  }
+  aiModalTestResultRow.hidden = false;
+  if (type === 'ok') aiModalTestResultRow.classList.add('is-ok');
+  else if (type === 'err') aiModalTestResultRow.classList.add('is-err');
+  else if (type === 'loading') aiModalTestResultRow.classList.add('is-loading');
   aiModalTestResult.textContent = msg;
 }
 
