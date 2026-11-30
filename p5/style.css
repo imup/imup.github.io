@@ -99,62 +99,6 @@ body {
 .record-discard:hover { background: #fee2e2; color: #dc2626; }
 .record-discard[hidden] { display: none; }
 
-/* ===== 资源列表 ===== */
-.asset-list {
-  display: flex; flex-direction: column;
-  gap: 1px;
-  max-height: 220px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 2px 0;
-  border-top: 1px solid var(--border);
-  margin-top: 2px;
-}
-.asset-list[hidden] { display: none; }
-.asset-list__header {
-  padding: 6px 8px 2px;
-  font-size: 11px;
-  color: var(--text-muted);
-  font-weight: 600;
-}
-.asset-item {
-  display: flex; align-items: center;
-  gap: 6px;
-  padding: 6px 8px;
-  border-radius: 5px;
-  font-size: 12px;
-  color: var(--text);
-  cursor: default;
-  user-select: none; -webkit-user-select: none;
-}
-.asset-item:hover { background: var(--hover); }
-.asset-item__icon {
-  flex: 0 0 auto;
-  width: 16px;
-  text-align: center;
-  font-size: 12px;
-}
-.asset-item__name {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 11.5px;
-}
-.asset-item__del {
-  flex: 0 0 auto;
-  width: 20px; height: 20px;
-  display: grid; place-items: center;
-  font-size: 14px; line-height: 1;
-  color: var(--text-dim);
-  background: transparent; border: 0; border-radius: 4px;
-  cursor: pointer;
-  touch-action: manipulation;
-}
-.asset-item__del:hover { background: #fee2e2; color: #dc2626; }
-
 .img-list {
   display: flex; flex-direction: column;
   gap: 1px;
@@ -328,13 +272,14 @@ body {
 .tool-btn:hover { color: var(--text); background: var(--active); }
 .tool-btn:active:not(:disabled) { transform: scale(.94); }
 
-.tool-btn.ai-btn {
+.tool-btn.ai-btn, .tool-btn.code-mode-btn {
   color: var(--accent);
   padding: 0 6px;
 }
-.tool-btn.ai-btn:hover { background: var(--active); color: var(--accent); }
+.tool-btn.ai-btn:hover, .tool-btn.code-mode-btn:hover { background: var(--active); color: var(--accent); }
 .tool-btn.ai-btn.is-active { background: var(--active); color: var(--accent); }
-.tool-btn.ai-btn svg { display: block; }
+.tool-btn.ai-btn svg, .tool-btn.code-mode-btn svg { display: block; }
+.tool-btn.code-mode-btn[hidden] { display: none; }
 
 .tool-btn.anim-btn {
   position: absolute; left: 50%; top: 50%;
