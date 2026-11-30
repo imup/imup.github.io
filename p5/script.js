@@ -146,6 +146,9 @@ const AI_TOOLS = [
 let aiConfig = { configs: {}, current: null };
 let aiHistory = [];
 let aiSending = false;
+/* 工具栏图标 */
+const ICON_AI = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3L13.8 9.2L20 11L13.8 12.8L12 19L10.2 12.8L4 11L10.2 9.2L12 3Z" fill="currentColor"/></svg>`;
+const ICON_CODE = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9.4 16.6L4.8 12l4.6-4.6L8 6l-6 6 6 6 1.4-1.4zm5.2 0l4.6-4.6-4.6-4.6L16 6l6 6-6 6-1.4-1.4z" fill="currentColor"/></svg>`;
 let editingAIModelId = null;
 let modalTestAbort = null;
 
@@ -1400,7 +1403,10 @@ function openAIPanel() {
   aiPane.hidden = false;
   if (cmWrapper) cmWrapper.style.display = 'none';
   btnAI.classList.add('is-active');
-  btnCodeMode.hidden = false;
+  btnAI.innerHTML = ICON_CODE;
+  btnAI.title = '代码编辑';
+  btnAI.setAttribute('aria-label', '代码编辑');
+  
   updateSendState();
   updateAIImageBar();
   setTimeout(() => { try { aiInput.focus(); } catch (_) {} }, 80);
@@ -1409,7 +1415,10 @@ function closeAIPanel() {
   aiPane.hidden = true;
   if (cmWrapper) cmWrapper.style.display = '';
   btnAI.classList.remove('is-active');
-  btnCodeMode.hidden = true;
+  btnAI.innerHTML = ICON_AI;
+  btnAI.title = 'AI 助手';
+  btnAI.setAttribute('aria-label', 'AI 助手');
+
   try { aiInput.blur(); } catch (_) {}
   if (editor) requestAnimationFrame(() => { try { editor.refresh(); } catch (_) {} });
 }
