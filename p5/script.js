@@ -13,6 +13,13 @@ const IMG_DB_STORE = 'images';
 const IMG_DB_VERSION = 1;
 const IMG_ATTACH_LIMIT = 5;
 
+const btnAssetsMenu = $('btnAssetsMenu');
+const menuAssets = $('menuAssets');
+const btnImportLocalAsset = $('btnImportLocalAsset');
+const btnImportUrlAsset = $('btnImportUrlAsset');
+const assetList = $('assetList');
+const assetInput = $('assetInput');
+
 const $ = id => document.getElementById(id);
 const appEl = $('app');
 const previewWrap = $('previewWrap');
@@ -89,6 +96,9 @@ let pendingRecord = null;
 let uploadedImages = [];
 let imgSeq = 0;
 let _imageJSONCache = { key: '', json: '{}' };
+
+let importedAssets = []; 
+let assetSeq = 0;
 
 const AI_PRESETS = {
   deepseek: { label: 'DeepSeek', endpoint: 'https://api.deepseek.com/v1/chat/completions', model: 'deepseek-chat', tools: true, vision: false },
@@ -244,6 +254,29 @@ function sanitizeImageName(originalName, existingNames) {
   return candidate;
 }
 
+function sanitizeAssetName(originalName, existingNames) {
+  const dotIdx = originalName.lastIndexOf('.');
+  const ext = dotIdx >= 0 ? originalName.slice(dotIdx).toLowerCase() : '';
+  const base = originalName.slice(0, dotIdx >= 0 ? dotIdx : originalName.length);
+
+  if (/^[A-Za-z0-9_-]+$/.test(base) && base.length > 0) {
+    let name = base + ext;
+    let i = 1;
+    while (existingNames.has(name)) {
+      name = base + '(' + i + ')' + ext;
+      i++;
+    }
+    return name;
+  }
+
+  let candidate;
+  do {
+    assetSeq++;
+    candidate = 'res_' + assetSeq + ext;
+  } while (existingNames.has(candidate));
+  return candidate;
+}
+
 function compressImage(file) {
   return new Promise((resolve, reject) => {
     if (!file.type || !file.type.startsWith('image/')) { reject(new Error('不是图片文件')); return; }
@@ -337,6 +370,141 @@ async function saveImagesToDB() {
     });
   } catch (_) {}
 }
+
+function getAssetType(ext) {
+  ext = ext.toLowerCase();
+  if (['.mp3', '.wav', '.ogg', '.m4a'].includes(ext)) return 'audio';
+  if (['.mp4', '.webm', '.mov'].includes(ext)) return 'video';
+  if (['.ttf', '.otf', '.woff', '.woff2'].includes(ext)) return 'font';
+  return 'data';
+}
+
+function renderAssetList() {
+  if (importedAssets.length === 0) {
+    assetList.hidden = true;
+    assetList.innerHTML = '';
+    return;
+  }
+  assetList.hidden = false;
+  assetList.innerHTML = '';
+
+  const header = document.createElement('div');
+  header.className = 'asset-list__header';
+  header.textContent = '已导入资源（' + importedAssets.length + '）';
+  assetList.appendChild(header);
+
+  const icons = { audio: '🎵', video: '🎬', font: '🔤', data: '📄' };
+
+  importedAssets.forEach(asset => {
+    const item = document.createElement('div');
+    item.className = 'asset-item';
+
+    const icon = document.createElement('span');
+    icon.className = 'asset-item__icon';
+    icon.textContent = icons[asset.type] || '📄';
+    item.appendChild(icon);
+
+    const name = document.createElement('span');
+    name.className = 'asset-item__name';
+    name.textContent = asset.name;
+    name.title = asset.name + (asset.sourceType === 'local' ? ' (本地临时文件)' : ' (网络链接)');
+    item.appendChild(name);
+
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'asset-item__del';
+    del.textContent = '×';
+    del.title = '移除资源';
+    del.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (asset.sourceType === 'local' && asset.url.startsWith('blob:')) {
+        URL.revokeObjectURL(asset.url); // 释放内存
+      }
+      importedAssets = importedAssets.filter(a => a.name !== asset.name);
+      renderAssetList();
+      schedulePreview();
+    });
+    item.appendChild(del);
+
+    assetList.appendChild(item);
+  });
+}
+
+btnAssetsMenu.addEventListener('click', e => {
+  e.stopPropagation();
+  if (menuAssets.hidden) {
+    closeAllMenus();
+    menuAssets.hidden = false;
+    btnAssetsMenu.setAttribute('aria-expanded', 'true');
+    renderAssetList();
+  } else {
+    closeAllMenus();
+  }
+});
+
+btnImportLocalAsset.addEventListener('click', () => {
+  closeAllMenus();
+  assetInput.value = '';
+  assetInput.click();
+});
+
+assetInput.addEventListener('change', (e) => {
+  const files = Array.from(e.target.files || []);
+  if (files.length === 0) return;
+  
+  // 合并现有名字检查冲突
+  const existingNames = new Set([
+    ...uploadedImages.map(i => i.name),
+    ...importedAssets.map(a => a.name)
+  ]);
+
+  for (const file of files) {
+    if (file.size > 100 * 1024 * 1024) {
+      showToast('「' + file.name + '」超过 100MB 限制');
+      continue;
+    }
+    const safeName = sanitizeAssetName(file.name, existingNames);
+    existingNames.add(safeName);
+    
+    const ext = safeName.slice(safeName.lastIndexOf('.'));
+    const type = getAssetType(ext);
+    const url = URL.createObjectURL(file);
+    
+    importedAssets.push({ name: safeName, type, sourceType: 'local', url });
+  }
+  
+  renderAssetList();
+  schedulePreview();
+});
+
+btnImportUrlAsset.addEventListener('click', () => {
+  closeAllMenus();
+  const url = prompt('请输入资源的网络直链（如 https://example.com/bgm.mp3）：');
+  if (!url) return;
+  try {
+    const u = new URL(url);
+    let filename = u.pathname.split('/').pop() || 'remote_file';
+    if (!filename.includes('.')) filename += '.file';
+    
+    const existingNames = new Set([
+      ...uploadedImages.map(i => i.name),
+      ...importedAssets.map(a => a.name)
+    ]);
+    const safeName = sanitizeAssetName(filename, existingNames);
+    const ext = safeName.slice(safeName.lastIndexOf('.'));
+    
+    importedAssets.push({
+      name: safeName,
+      type: getAssetType(ext),
+      sourceType: 'url',
+      url: url
+    });
+    renderAssetList();
+    schedulePreview();
+  } catch (_) {
+    showToast('URL 格式无效');
+  }
+});
 
 function renderImageList() {
   if (uploadedImages.length === 0) {
@@ -709,6 +877,12 @@ window.addEventListener('unhandledrejection', function (e) {
   window.imageMax = makeFitObj('__p5fit_cover__');
   window.imageMin = makeFitObj('__p5fit_contain__');
   window.UPLOADED_IMAGES = window.imageUrl;
+
+  var _resMap = {};
+  ${JSON.stringify(importedAssets)}.forEach(function(a) {
+    _resMap[a.name] = a.url;
+  });
+  window.resourceUrl = _resMap;
 
   if (window.__p5fitHooked) return;
   window.__p5fitHooked = true;
@@ -1106,6 +1280,11 @@ function shareOrDownload(blob, filename, onDone) {
 }
 
 function saveHTML() {
+  if (importedAssets.some(a => a.sourceType === 'local')) {
+    if (!confirm('当前包含本地临时文件（Blob），导出的 HTML 中不包含这些文件，直接打开会失效。是否继续导出？')) {
+      return;
+    }
+  }
   const code = editor.getValue();
   const html = buildRuntimeHTML(code);
   const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
@@ -1200,7 +1379,7 @@ btnPreviewMenu.addEventListener('click', e => {
 });
 
 document.addEventListener('pointerdown', e => {
-  if (e.target.closest('.ai-modal')) return;
+  if (e.target.closest('.menu, #btnMenuRight, #btnPreviewMenu, #btnMenuLeft, #btnAssetsMenu')) return;
   if (e.target.closest('#btnAIModelPlus')) return;
   if (e.target.closest('#aiModelPopup')) return;
   if (e.target.closest('.menu, #btnMenuRight, #btnPreviewMenu, #btnMenuLeft')) return;
