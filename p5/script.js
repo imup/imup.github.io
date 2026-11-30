@@ -45,6 +45,12 @@ const btnAI = $('btnAI');
 const btnUploadImage = $('btnUploadImage');
 const imageInput = $('imageInput');
 const imgList = $('imgList');
+const btnAssetsMenu = $('btnAssetsMenu');
+const menuAssets = $('menuAssets');
+const btnImportLocalAsset = $('btnImportLocalAsset');
+const btnImportUrlAsset = $('btnImportUrlAsset');
+const assetList = $('assetList');
+const assetInput = $('assetInput');
 const aiPane = $('aiPane');
 const aiMessagesEl = $('aiMessagesEl');
 const aiImageBar = $('aiImageBar');
@@ -89,6 +95,14 @@ let pendingRecord = null;
 let uploadedImages = [];
 let imgSeq = 0;
 let _imageJSONCache = { key: '', json: '{}' };
+
+// 导入的纯内存资源（刷新即丢）
+let importedAssets = []; // { name, type, sourceType: 'local'|'url', url }
+let assetSeq = 0;
+
+/* 工具栏图标 */
+const ICON_AI = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3L13.8 9.2L20 11L13.8 12.8L12 19L10.2 12.8L4 11L10.2 9.2L12 3Z" fill="currentColor"/></svg>`;
+const ICON_CODE = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9.4 16.6L4.8 12l4.6-4.6L8 6l-6 6 6 6 1.4-1.4zm5.2 0l4.6-4.6-4.6-4.6L16 6l6 6-6 6-1.4-1.4z" fill="currentColor"/></svg>`;
 
 const AI_PRESETS = {
   deepseek: { label: 'DeepSeek', endpoint: 'https://api.deepseek.com/v1/chat/completions', model: 'deepseek-chat', tools: true, vision: false },
@@ -146,8 +160,6 @@ const AI_TOOLS = [
 let aiConfig = { configs: {}, current: null };
 let aiHistory = [];
 let aiSending = false;
-const ICON_AI = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3L13.8 9.2L20 11L13.8 12.8L12 19L10.2 12.8L4 11L10.2 9.2L12 3Z" fill="currentColor"/></svg>`;
-const ICON_CODE = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9.4 16.6L4.8 12l4.6-4.6L8 6l-6 6 6 6 1.4-1.4zm5.2 0l4.6-4.6-4.6-4.6L16 6l6 6-6 6-1.4-1.4z" fill="currentColor"/></svg>`;
 let editingAIModelId = null;
 let modalTestAbort = null;
 
@@ -216,7 +228,7 @@ function escapeUserCode(code) {
   return String(code).replace(/<\/script/gi, '<\\/script');
 }
 
-/* ================= 图片 ================= */
+/* ================= 图片与资源 ================= */
 
 function sanitizeImageName(originalName, existingNames) {
   const dotIdx = originalName.lastIndexOf('.');
@@ -239,6 +251,29 @@ function sanitizeImageName(originalName, existingNames) {
   do {
     imgSeq++;
     candidate = 'img_' + imgSeq + ext;
+  } while (existingNames.has(candidate));
+  return candidate;
+}
+
+function sanitizeAssetName(originalName, existingNames) {
+  const dotIdx = originalName.lastIndexOf('.');
+  const ext = dotIdx >= 0 ? originalName.slice(dotIdx).toLowerCase() : '';
+  const base = originalName.slice(0, dotIdx >= 0 ? dotIdx : originalName.length);
+
+  if (/^[A-Za-z0-9_-]+$/.test(base) && base.length > 0) {
+    let name = base + ext;
+    let i = 1;
+    while (existingNames.has(name)) {
+      name = base + '(' + i + ')' + ext;
+      i++;
+    }
+    return name;
+  }
+
+  let candidate;
+  do {
+    assetSeq++;
+    candidate = 'res_' + assetSeq + ext;
   } while (existingNames.has(candidate));
   return candidate;
 }
@@ -654,10 +689,146 @@ function getImageDataJSON() {
   return json;
 }
 
+/* ================= 资源管理 ================= */
+function getAssetType(ext) {
+  ext = ext.toLowerCase();
+  if (['.mp3', '.wav', '.ogg', '.m4a'].includes(ext)) return 'audio';
+  if (['.mp4', '.webm', '.mov'].includes(ext)) return 'video';
+  if (['.ttf', '.otf', '.woff', '.woff2'].includes(ext)) return 'font';
+  return 'data';
+}
+
+function renderAssetList() {
+  if (importedAssets.length === 0) {
+    assetList.hidden = true;
+    assetList.innerHTML = '';
+    return;
+  }
+  assetList.hidden = false;
+  assetList.innerHTML = '';
+
+  const header = document.createElement('div');
+  header.className = 'asset-list__header';
+  header.textContent = '已导入资源（' + importedAssets.length + '）';
+  assetList.appendChild(header);
+
+  const icons = { audio: '🎵', video: '🎬', font: '🔤', data: '📄' };
+
+  importedAssets.forEach(asset => {
+    const item = document.createElement('div');
+    item.className = 'asset-item';
+
+    const icon = document.createElement('span');
+    icon.className = 'asset-item__icon';
+    icon.textContent = icons[asset.type] || '📄';
+    item.appendChild(icon);
+
+    const name = document.createElement('span');
+    name.className = 'asset-item__name';
+    name.textContent = asset.name;
+    name.title = asset.name + (asset.sourceType === 'local' ? ' (本地临时文件)' : ' (网络链接)');
+    item.appendChild(name);
+
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'asset-item__del';
+    del.textContent = '×';
+    del.title = '移除资源';
+    del.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (asset.sourceType === 'local' && asset.url.startsWith('blob:')) {
+        URL.revokeObjectURL(asset.url); // 释放内存
+      }
+      importedAssets = importedAssets.filter(a => a.name !== asset.name);
+      renderAssetList();
+      schedulePreview();
+    });
+    item.appendChild(del);
+
+    assetList.appendChild(item);
+  });
+}
+
+btnAssetsMenu.addEventListener('click', e => {
+  e.stopPropagation();
+  if (menuAssets.hidden) {
+    closeAllMenus();
+    menuAssets.hidden = false;
+    btnAssetsMenu.setAttribute('aria-expanded', 'true');
+    renderAssetList();
+  } else {
+    closeAllMenus();
+  }
+});
+
+btnImportLocalAsset.addEventListener('click', () => {
+  closeAllMenus();
+  assetInput.value = '';
+  assetInput.click();
+});
+
+assetInput.addEventListener('change', (e) => {
+  const files = Array.from(e.target.files || []);
+  if (files.length === 0) return;
+  
+  const existingNames = new Set([
+    ...uploadedImages.map(i => i.name),
+    ...importedAssets.map(a => a.name)
+  ]);
+
+  for (const file of files) {
+    if (file.size > 100 * 1024 * 1024) {
+      showToast('「' + file.name + '」超过 100MB 限制');
+      continue;
+    }
+    const safeName = sanitizeAssetName(file.name, existingNames);
+    existingNames.add(safeName);
+    
+    const ext = safeName.slice(safeName.lastIndexOf('.'));
+    const type = getAssetType(ext);
+    const url = URL.createObjectURL(file);
+    
+    importedAssets.push({ name: safeName, type, sourceType: 'local', url });
+  }
+  
+  renderAssetList();
+  schedulePreview();
+});
+
+btnImportUrlAsset.addEventListener('click', () => {
+  closeAllMenus();
+  const url = prompt('请输入资源的网络直链（如 https://example.com/bgm.mp3）：');
+  if (!url) return;
+  try {
+    const u = new URL(url);
+    let filename = u.pathname.split('/').pop() || 'remote_file';
+    if (!filename.includes('.')) filename += '.file';
+    
+    const existingNames = new Set([
+      ...uploadedImages.map(i => i.name),
+      ...importedAssets.map(a => a.name)
+    ]);
+    const safeName = sanitizeAssetName(filename, existingNames);
+    const ext = safeName.slice(safeName.lastIndexOf('.'));
+    
+    importedAssets.push({
+      name: safeName,
+      type: getAssetType(ext),
+      sourceType: 'url',
+      url: url
+    });
+    renderAssetList();
+    schedulePreview();
+  } catch (_) {
+    showToast('URL 格式无效');
+  }
+});
+
 /* ================= 运行时 HTML ================= */
 function buildRuntimeHTML(userCode) {
   const safeCode = escapeUserCode(userCode);
   const imageDataJSON = getImageDataJSON();
+  const resJSON = JSON.stringify(importedAssets);
 
   return `<!DOCTYPE html>
 <html>
@@ -692,6 +863,7 @@ window.addEventListener('unhandledrejection', function (e) {
 
 (function () {
   var _images = ${imageDataJSON};
+  var _resources = ${resJSON};
 
   function makeFitObj(prefix) {
     var obj = {};
@@ -708,6 +880,12 @@ window.addEventListener('unhandledrejection', function (e) {
   window.imageMax = makeFitObj('__p5fit_cover__');
   window.imageMin = makeFitObj('__p5fit_contain__');
   window.UPLOADED_IMAGES = window.imageUrl;
+
+  var resMap = {};
+  _resources.forEach(function(r) {
+    resMap[r.name] = r.url;
+  });
+  window.resourceUrl = resMap;
 
   if (window.__p5fitHooked) return;
   window.__p5fitHooked = true;
@@ -1105,6 +1283,11 @@ function shareOrDownload(blob, filename, onDone) {
 }
 
 function saveHTML() {
+  if (importedAssets.some(a => a.sourceType === 'local')) {
+    if (!confirm('当前包含本地临时文件（Blob），导出的 HTML 中不包含这些文件，直接打开会失效。是否继续导出？')) {
+      return;
+    }
+  }
   const code = editor.getValue();
   const html = buildRuntimeHTML(code);
   const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
@@ -1157,10 +1340,13 @@ function closeAllMenus() {
   menuRight.hidden = true;
   menuLeft.hidden = true;
   previewMenu.hidden = true;
+  if (menuAssets) menuAssets.hidden = true;
   if (aiModelPopup) aiModelPopup.hidden = true;
+  
   btnMenuRight.setAttribute('aria-expanded', 'false');
   btnMenuLeft.setAttribute('aria-expanded', 'false');
   btnPreviewMenu.setAttribute('aria-expanded', 'false');
+  if (btnAssetsMenu) btnAssetsMenu.setAttribute('aria-expanded', 'false');
 }
 
 function openMenu(menu, btn) {
@@ -1202,9 +1388,9 @@ document.addEventListener('pointerdown', e => {
   if (e.target.closest('.ai-modal')) return;
   if (e.target.closest('#btnAIModelPlus')) return;
   if (e.target.closest('#aiModelPopup')) return;
-  if (e.target.closest('.menu, #btnMenuRight, #btnPreviewMenu, #btnMenuLeft')) return;
+  if (e.target.closest('.menu, #btnMenuRight, #btnPreviewMenu, #btnMenuLeft, #btnAssetsMenu')) return;
 
-  const anyOpen = !menuRight.hidden || !previewMenu.hidden || !menuLeft.hidden ||
+  const anyOpen = !menuRight.hidden || !previewMenu.hidden || !menuLeft.hidden || !menuAssets.hidden ||
                   (aiModelPopup && !aiModelPopup.hidden);
   closeAllMenus();
 
@@ -1405,6 +1591,7 @@ function openAIPanel() {
   btnAI.innerHTML = ICON_CODE;
   btnAI.title = '代码编辑';
   btnAI.setAttribute('aria-label', '代码编辑');
+
   updateSendState();
   updateAIImageBar();
   setTimeout(() => { try { aiInput.focus(); } catch (_) {} }, 80);
@@ -1474,16 +1661,22 @@ function positionAIModelPopup() {
   aiModelPopup.style.visibility = 'hidden';
   const popupW = aiModelPopup.offsetWidth;
   const popupH = aiModelPopup.offsetHeight;
+  
+  // [FIX] 兼容 iOS 键盘弹起时的偏移
   const vv = window.visualViewport;
   const offsetTop = vv ? vv.offsetTop : 0;
   const offsetLeft = vv ? vv.offsetLeft : 0;
   const vh = vv ? vv.height : window.innerHeight;
   const vw = vv ? vv.width : window.innerWidth;
+
+  // rect 获取的是相对可视区域的坐标，将其换算为相对物理屏幕的坐标
   const actualTop = rect.top + offsetTop;
   const actualBottom = rect.bottom + offsetTop;
   const actualLeft = rect.left + offsetLeft;
+
   const spaceAbove = actualTop;
   const spaceBelow = window.innerHeight - actualBottom;
+
   let top, left;
   if (spaceAbove >= popupH + gap || spaceAbove >= spaceBelow) {
     top = actualTop - popupH - gap;
@@ -1491,12 +1684,15 @@ function positionAIModelPopup() {
     top = actualBottom + gap;
   }
   left = actualLeft;
+
   if (left + popupW > vw + offsetLeft - 8) {
     left = Math.max(8, vw + offsetLeft - popupW - 8);
   }
+  
   if (top < 8) {
     top = 8;
   }
+
   aiModelPopup.style.left = left + 'px';
   aiModelPopup.style.top = top + 'px';
   aiModelPopup.style.visibility = '';
@@ -1882,13 +2078,14 @@ function getSystemPrompt(useTools) {
    - imageMax：cover，填满目标区域裁边不变形
    - imageMin：contain，完整显示留边不变形
    不要用 preload 加载网络图片。
-3. 若用户要求按图片比例建画布：在 setup 里读 img.width/img.height 计算尺寸，绝不硬编码。
-4. 禁止引入外部库，只使用 p5 1.x 语法。`;
+3. 其他资源（音频、视频、数据文件）通过 resourceUrl['名'] 引用，名字见清单（如果有）。
+4. 若用户要求按图片比例建画布：在 setup 里读 img.width/img.height 计算尺寸，绝不硬编码。
+5. 禁止引入外部库，只使用 p5 1.x 语法。`;
 
   if (useTools) {
     return base + `
 
-5. 必须调用工具写入最终代码，不要直接回复代码文本：
+6. 必须调用工具写入最终代码，不要直接回复代码文本：
    - write_p5_code(code, explanation, required_images)：写入最终代码，这是最终步骤
    - get_image_meta(names)：获取图片精确像素尺寸和宽高比，按比例建画布时调用
    - get_image_colors(names, count)：获取图片主色板，配色时调用
@@ -1896,27 +2093,34 @@ function getSystemPrompt(useTools) {
   }
   return base + `
 
-5. 直接回复代码，用 \`\`\`js 代码块包裹，不要加多余解释。`;
+6. 直接回复代码，用 \`\`\`js 代码块包裹，不要加多余解释。`;
 }
 
 function buildImageManifest(useVision, attached) {
-  if (uploadedImages.length === 0) return '';
-  const lines = ['【可用图片】'];
-  uploadedImages.forEach((img, i) => {
-    let status;
-    if (!img.selected) {
-      status = '（未启用）';
-    } else if (!useVision) {
-      status = '（已选，本次仅文本）';
-    } else if (attached.includes(img)) {
-      status = '（已附件）';
-    } else {
-      status = '（已选，超出上限）';
-    }
-    lines.push(`${i + 1}. ${img.name}${status}`);
-  });
-  lines.push('');
-  lines.push('引用方式：imageUrl[\'名字\'] / imageMax[\'名字\'] / imageMin[\'名字\']');
+  if (uploadedImages.length === 0 && importedAssets.length === 0) return '';
+  const lines = ['【可用资源】'];
+  
+  if (uploadedImages.length > 0) {
+    lines.push('图片：');
+    uploadedImages.forEach((img, i) => {
+      let status;
+      if (!img.selected) status = '（未启用）';
+      else if (!useVision) status = '（已选，本次仅文本）';
+      else if (attached.includes(img)) status = '（已附件）';
+      else status = '（已选，超出上限）';
+      lines.push(`- ${img.name}${status}`);
+    });
+    lines.push(`图片引用方式：imageUrl['名字'] / imageMax['名字'] / imageMin['名字']`);
+  }
+
+  if (importedAssets.length > 0) {
+    lines.push('其他资源：');
+    importedAssets.forEach(asset => {
+      lines.push(`- ${asset.name} (${asset.type})`);
+    });
+    lines.push(`其他资源引用方式：resourceUrl['名字']`);
+  }
+
   return lines.join('\n');
 }
 
