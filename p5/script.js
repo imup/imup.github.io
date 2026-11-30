@@ -13,13 +13,6 @@ const IMG_DB_STORE = 'images';
 const IMG_DB_VERSION = 1;
 const IMG_ATTACH_LIMIT = 5;
 
-const btnAssetsMenu = $('btnAssetsMenu');
-const menuAssets = $('menuAssets');
-const btnImportLocalAsset = $('btnImportLocalAsset');
-const btnImportUrlAsset = $('btnImportUrlAsset');
-const assetList = $('assetList');
-const assetInput = $('assetInput');
-
 const $ = id => document.getElementById(id);
 const appEl = $('app');
 const previewWrap = $('previewWrap');
@@ -49,6 +42,7 @@ const zoomOutBtn = $('zoomOut');
 const zoomResetBtn = $('zoomReset');
 const btnRun = $('btnRun');
 const btnAI = $('btnAI');
+const btnCodeMode = $('btnCodeMode');
 const btnUploadImage = $('btnUploadImage');
 const imageInput = $('imageInput');
 const imgList = $('imgList');
@@ -96,9 +90,6 @@ let pendingRecord = null;
 let uploadedImages = [];
 let imgSeq = 0;
 let _imageJSONCache = { key: '', json: '{}' };
-
-let importedAssets = [];
-let assetSeq = 0;
 
 const AI_PRESETS = {
   deepseek: { label: 'DeepSeek', endpoint: 'https://api.deepseek.com/v1/chat/completions', model: 'deepseek-chat', tools: true, vision: false },
@@ -156,9 +147,6 @@ const AI_TOOLS = [
 let aiConfig = { configs: {}, current: null };
 let aiHistory = [];
 let aiSending = false;
-/* 工具栏图标 */
-const ICON_AI = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3L13.8 9.2L20 11L13.8 12.8L12 19L10.2 12.8L4 11L10.2 9.2L12 3Z" fill="currentColor"/></svg>`;
-const ICON_CODE = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9.4 16.6L4.8 12l4.6-4.6L8 6l-6 6 6 6 1.4-1.4zm5.2 0l4.6-4.6-4.6-4.6L16 6l6 6-6 6-1.4-1.4z" fill="currentColor"/></svg>`;
 let editingAIModelId = null;
 let modalTestAbort = null;
 
@@ -228,6 +216,7 @@ function escapeUserCode(code) {
 }
 
 /* ================= 图片 ================= */
+
 function sanitizeImageName(originalName, existingNames) {
   const dotIdx = originalName.lastIndexOf('.');
   const rawExt = dotIdx >= 0 ? originalName.slice(dotIdx).toLowerCase() : '';
@@ -346,141 +335,6 @@ async function saveImagesToDB() {
     });
   } catch (_) {}
 }
-
-function getAssetType(ext) {
-  ext = ext.toLowerCase();
-  if (['.mp3', '.wav', '.ogg', '.m4a'].includes(ext)) return 'audio';
-  if (['.mp4', '.webm', '.mov'].includes(ext)) return 'video';
-  if (['.ttf', '.otf', '.woff', '.woff2'].includes(ext)) return 'font';
-  return 'data';
-}
-
-function renderAssetList() {
-  if (importedAssets.length === 0) {
-    assetList.hidden = true;
-    assetList.innerHTML = '';
-    return;
-  }
-  assetList.hidden = false;
-  assetList.innerHTML = '';
-
-  const header = document.createElement('div');
-  header.className = 'asset-list__header';
-  header.textContent = '已导入资源（' + importedAssets.length + '）';
-  assetList.appendChild(header);
-
-  const icons = { audio: '🎵', video: '🎬', font: '🔤', data: '📄' };
-
-  importedAssets.forEach(asset => {
-    const item = document.createElement('div');
-    item.className = 'asset-item';
-
-    const icon = document.createElement('span');
-    icon.className = 'asset-item__icon';
-    icon.textContent = icons[asset.type] || '📄';
-    item.appendChild(icon);
-
-    const name = document.createElement('span');
-    name.className = 'asset-item__name';
-    name.textContent = asset.name;
-    name.title = asset.name + (asset.sourceType === 'local' ? ' (本地临时文件)' : ' (网络链接)');
-    item.appendChild(name);
-
-    const del = document.createElement('button');
-    del.type = 'button';
-    del.className = 'asset-item__del';
-    del.textContent = '×';
-    del.title = '移除资源';
-    del.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (asset.sourceType === 'local' && asset.url.startsWith('blob:')) {
-        URL.revokeObjectURL(asset.url); // 释放内存
-      }
-      importedAssets = importedAssets.filter(a => a.name !== asset.name);
-      renderAssetList();
-      schedulePreview();
-    });
-    item.appendChild(del);
-
-    assetList.appendChild(item);
-  });
-}
-
-btnAssetsMenu.addEventListener('click', e => {
-  e.stopPropagation();
-  if (menuAssets.hidden) {
-    closeAllMenus();
-    menuAssets.hidden = false;
-    btnAssetsMenu.setAttribute('aria-expanded', 'true');
-    renderAssetList();
-  } else {
-    closeAllMenus();
-  }
-});
-
-btnImportLocalAsset.addEventListener('click', () => {
-  closeAllMenus();
-  assetInput.value = '';
-  assetInput.click();
-});
-
-assetInput.addEventListener('change', (e) => {
-  const files = Array.from(e.target.files || []);
-  if (files.length === 0) return;
-  
-  // 合并现有名字检查冲突
-  const existingNames = new Set([
-    ...uploadedImages.map(i => i.name),
-    ...importedAssets.map(a => a.name)
-  ]);
-
-  for (const file of files) {
-    if (file.size > 100 * 1024 * 1024) {
-      showToast('「' + file.name + '」超过 100MB 限制');
-      continue;
-    }
-    const safeName = sanitizeAssetName(file.name, existingNames);
-    existingNames.add(safeName);
-    
-    const ext = safeName.slice(safeName.lastIndexOf('.'));
-    const type = getAssetType(ext);
-    const url = URL.createObjectURL(file);
-    
-    importedAssets.push({ name: safeName, type, sourceType: 'local', url });
-  }
-  
-  renderAssetList();
-  schedulePreview();
-});
-
-btnImportUrlAsset.addEventListener('click', () => {
-  closeAllMenus();
-  const url = prompt('请输入资源的网络直链（如 https://example.com/bgm.mp3）：');
-  if (!url) return;
-  try {
-    const u = new URL(url);
-    let filename = u.pathname.split('/').pop() || 'remote_file';
-    if (!filename.includes('.')) filename += '.file';
-    
-    const existingNames = new Set([
-      ...uploadedImages.map(i => i.name),
-      ...importedAssets.map(a => a.name)
-    ]);
-    const safeName = sanitizeAssetName(filename, existingNames);
-    const ext = safeName.slice(safeName.lastIndexOf('.'));
-    
-    importedAssets.push({
-      name: safeName,
-      type: getAssetType(ext),
-      sourceType: 'url',
-      url: url
-    });
-    renderAssetList();
-    schedulePreview();
-  } catch (_) {
-    showToast('URL 格式无效');
-  }
-});
 
 function renderImageList() {
   if (uploadedImages.length === 0) {
@@ -853,11 +707,6 @@ window.addEventListener('unhandledrejection', function (e) {
   window.imageMax = makeFitObj('__p5fit_cover__');
   window.imageMin = makeFitObj('__p5fit_contain__');
   window.UPLOADED_IMAGES = window.imageUrl;
-  var _resMap = {};
-  ${JSON.stringify(importedAssets)}.forEach(function(a) {
-    _resMap[a.name] = a.url;
-  });
-  window.resourceUrl = _resMap;
 
   if (window.__p5fitHooked) return;
   window.__p5fitHooked = true;
@@ -1255,11 +1104,6 @@ function shareOrDownload(blob, filename, onDone) {
 }
 
 function saveHTML() {
-  if (importedAssets.some(a => a.sourceType === 'local')) {
-    if (!confirm('当前包含本地临时文件（Blob），导出的 HTML 中不包含这些文件，直接打开会失效。是否继续导出？')) {
-      return;
-    }
-  }
   const code = editor.getValue();
   const html = buildRuntimeHTML(code);
   const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
@@ -1357,7 +1201,7 @@ document.addEventListener('pointerdown', e => {
   if (e.target.closest('.ai-modal')) return;
   if (e.target.closest('#btnAIModelPlus')) return;
   if (e.target.closest('#aiModelPopup')) return;
-  if (e.target.closest('.menu, #btnMenuRight, #btnPreviewMenu, #btnMenuLeft, #btnAssetsMenu')) return;
+  if (e.target.closest('.menu, #btnMenuRight, #btnPreviewMenu, #btnMenuLeft')) return;
 
   const anyOpen = !menuRight.hidden || !previewMenu.hidden || !menuLeft.hidden ||
                   (aiModelPopup && !aiModelPopup.hidden);
@@ -1557,10 +1401,7 @@ function openAIPanel() {
   aiPane.hidden = false;
   if (cmWrapper) cmWrapper.style.display = 'none';
   btnAI.classList.add('is-active');
-  btnAI.innerHTML = ICON_CODE;
-  btnAI.title = '代码编辑';
-  btnAI.setAttribute('aria-label', '代码编辑');
-  
+  btnCodeMode.hidden = false;
   updateSendState();
   updateAIImageBar();
   setTimeout(() => { try { aiInput.focus(); } catch (_) {} }, 80);
@@ -1569,10 +1410,7 @@ function closeAIPanel() {
   aiPane.hidden = true;
   if (cmWrapper) cmWrapper.style.display = '';
   btnAI.classList.remove('is-active');
-  btnAI.innerHTML = ICON_AI;
-  btnAI.title = 'AI 助手';
-  btnAI.setAttribute('aria-label', 'AI 助手');
-
+  btnCodeMode.hidden = true;
   try { aiInput.blur(); } catch (_) {}
   if (editor) requestAnimationFrame(() => { try { editor.refresh(); } catch (_) {} });
 }
@@ -2250,6 +2088,10 @@ async function sendAIMessage() {
 btnAI.addEventListener('click', () => {
   if (aiPane.hidden) openAIPanel();
   else closeAIPanel();
+});
+
+btnCodeMode.addEventListener('click', () => {
+  closeAIPanel();
 });
 
 btnAIModelPlus.addEventListener('click', (e) => {
