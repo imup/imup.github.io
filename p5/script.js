@@ -1,13 +1,6 @@
 (function () {
 'use strict';
 
-const btnAssetsMenu = $('btnAssetsMenu');
-const menuAssets = $('menuAssets');
-const btnImportLocalAsset = $('btnImportLocalAsset');
-const btnImportUrlAsset = $('btnImportUrlAsset');
-const assetList = $('assetList');
-const assetInput = $('assetInput');
-
 const P5_CDN = 'https://cdn.jsdelivr.net/npm/p5@1.11.3/lib/p5.min.js';
 const DRAFT_KEY = 'p5-editor.draft.v2';
 const SPLIT_KEY = 'p5-editor.split.v1';
@@ -19,6 +12,13 @@ const IMG_DB_NAME = 'p5-editor-images';
 const IMG_DB_STORE = 'images';
 const IMG_DB_VERSION = 1;
 const IMG_ATTACH_LIMIT = 5;
+
+const btnAssetsMenu = $('btnAssetsMenu');
+const menuAssets = $('menuAssets');
+const btnImportLocalAsset = $('btnImportLocalAsset');
+const btnImportUrlAsset = $('btnImportUrlAsset');
+const assetList = $('assetList');
+const assetInput = $('assetInput');
 
 const $ = id => document.getElementById(id);
 const appEl = $('app');
