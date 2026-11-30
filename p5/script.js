@@ -1467,8 +1467,12 @@ function positionAIModelPopup() {
   aiModelPopup.style.visibility = 'hidden';
   const popupW = aiModelPopup.offsetWidth;
   const popupH = aiModelPopup.offsetHeight;
+  
+  const vh = (window.visualViewport ? window.visualViewport.height : window.innerHeight);
+  const vw = (window.visualViewport ? window.visualViewport.width : window.innerWidth);
+  
   const spaceAbove = rect.top;
-  const spaceBelow = window.innerHeight - rect.bottom;
+  const spaceBelow = vh - rect.bottom;
 
   let top, left;
   if (spaceAbove >= popupH + gap || spaceAbove >= spaceBelow) {
@@ -1478,12 +1482,12 @@ function positionAIModelPopup() {
   }
   left = rect.left;
 
-  if (left + popupW > window.innerWidth - 8) {
-    left = Math.max(8, window.innerWidth - popupW - 8);
+  if (left + popupW > vw - 8) {
+    left = Math.max(8, vw - popupW - 8);
   }
   if (top < 8) top = 8;
-  if (top + popupH > window.innerHeight - 8) {
-    top = Math.max(8, window.innerHeight - popupH - 8);
+  if (top + popupH > vh - 8) {
+    top = Math.max(8, vh - popupH - 8);
   }
 
   aiModelPopup.style.left = left + 'px';
