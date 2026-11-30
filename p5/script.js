@@ -228,7 +228,6 @@ function escapeUserCode(code) {
 }
 
 /* ================= 图片 ================= */
-
 function sanitizeImageName(originalName, existingNames) {
   const dotIdx = originalName.lastIndexOf('.');
   const rawExt = dotIdx >= 0 ? originalName.slice(dotIdx).toLowerCase() : '';
@@ -250,29 +249,6 @@ function sanitizeImageName(originalName, existingNames) {
   do {
     imgSeq++;
     candidate = 'img_' + imgSeq + ext;
-  } while (existingNames.has(candidate));
-  return candidate;
-}
-
-function sanitizeAssetName(originalName, existingNames) {
-  const dotIdx = originalName.lastIndexOf('.');
-  const ext = dotIdx >= 0 ? originalName.slice(dotIdx).toLowerCase() : '';
-  const base = originalName.slice(0, dotIdx >= 0 ? dotIdx : originalName.length);
-
-  if (/^[A-Za-z0-9_-]+$/.test(base) && base.length > 0) {
-    let name = base + ext;
-    let i = 1;
-    while (existingNames.has(name)) {
-      name = base + '(' + i + ')' + ext;
-      i++;
-    }
-    return name;
-  }
-
-  let candidate;
-  do {
-    assetSeq++;
-    candidate = 'res_' + assetSeq + ext;
   } while (existingNames.has(candidate));
   return candidate;
 }
