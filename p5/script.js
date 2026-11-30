@@ -826,7 +826,18 @@ btnImportUrlAsset.addEventListener('click', () => {
 function buildRuntimeHTML(userCode) {
   const safeCode = escapeUserCode(userCode);
   const imageDataJSON = getImageDataJSON();
-  const resJSON = JSON.stringify(importedAssets);
+  
+  // [NEW] 将本地 Blob 资源转换为相对路径，方便导出后同目录直接运行
+  const processedAssets = importedAssets.map(asset => {
+    if (asset.sourceType === 'local') {
+      return {
+        ...asset,
+        url: './' + encodeURIComponent(asset.name)
+      };
+    }
+    return asset;
+  });
+  const resJSON = JSON.stringify(processedAssets);
 
   return `<!DOCTYPE html>
 <html>
@@ -1281,11 +1292,6 @@ function shareOrDownload(blob, filename, onDone) {
 }
 
 function saveHTML() {
-  if (importedAssets.some(a => a.sourceType === 'local')) {
-    if (!confirm('当前包含本地临时文件（Blob），导出的 HTML 中不包含这些文件，直接打开会失效。是否继续导出？')) {
-      return;
-    }
-  }
   const code = editor.getValue();
   const html = buildRuntimeHTML(code);
   const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
