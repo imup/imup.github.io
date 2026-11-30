@@ -824,54 +824,66 @@ btnImportUrlAsset.addEventListener('click', () => {
 
 /* ================= 运行时 HTML ================= */
 function buildRuntimeHTML(userCode, isExport = false) {
+  // [NEW] 如果是导出模式，进行静态替换并返回极简版 HTML
+  if (isExport) {
+    let exportCode = userCode;
+
+    // 1. 替换图片变量为相对路径字符串
+    uploadedImages.forEach(img => {
+      const safeName = './' + encodeURIComponent(img.name);
+      // 匹配 imageUrl['c1.jpg'] / imageMax['c1.jpg'] 等格式
+      const re = new RegExp(`(?:imageUrl|imageMax|imageMin)\\s*\\[\\s*['"]${escapeRegExp(img.name)}['"]\\s*\\]`, 'g');
+      exportCode = exportCode.replace(re, `'${safeName}'`);
+    });
+
+    // 2. 替换其他资源变量为相对路径字符串
+    importedAssets.forEach(asset => {
+      const safeName = './' + encodeURIComponent(asset.name);
+      // 匹配 resourceUrl['bgm.mp3'] 格式
+      const re = new RegExp(`resourceUrl\\s*\\[\\s*['"]${escapeRegExp(asset.name)}['"]\\s*\\]`, 'g');
+      exportCode = exportCode.replace(re, `'${safeName}'`);
+    });
+
+    // 3. 返回最纯净的 HTML（无任何多余注入）
+    return `<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>p5.js Sketch</title>
+<style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;touch-action:none;}canvas{display:block;touch-action:none;}</style>
+<script src="${P5_CDN}"><\/script>
+</head>
+<body>
+<script>
+${escapeUserCode(exportCode)}
+<\/script>
+</body>
+</html>`;
+  }
+
+  // ======= 以下是实时预览的原有逻辑（保持不变） =======
   const safeCode = escapeUserCode(userCode);
   const imageDataJSON = getImageDataJSON();
-  
-  // 资源路径处理：导出时转为相对路径
-  const processedAssets = importedAssets.map(asset => {
-    if (asset.sourceType === 'local' && isExport) {
-      return {
-        ...asset,
-        url: './' + encodeURIComponent(asset.name)
-      };
-    }
-    return asset;
-  });
-  const resJSON = JSON.stringify(processedAssets);
+  const resJSON = JSON.stringify(importedAssets);
 
-  // [NEW] 动态构建注入脚本
   return `<!DOCTYPE html>
 <html>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>p5.js Sketch</title>
-<style>
-  html, body { margin:0; padding:0; width:100%; height:100%; overflow:hidden; background:transparent; touch-action:none; }
-  canvas { display:block; touch-action:none; }
-</style>
+<style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:transparent;touch-action:none;}canvas{display:block;touch-action:none;}</style>
 <script src="${P5_CDN}" onerror="try{parent.postMessage({type:'p5-error',message:'p5.js 加载失败，请检查网络'},'*')}catch(_){}"><\/script>
 </head>
 <body>
 <script>
-${isExport ? '' : `
 window.addEventListener('error', function (e) {
-  try {
-    parent.postMessage({
-      type: 'code-error',
-      message: e.message || '未知错误',
-      lineno: e.lineno || 0,
-      colno: e.colno || 0
-    }, '*');
-  } catch (_) {}
+  try { parent.postMessage({ type: 'code-error', message: e.message || '未知错误', lineno: e.lineno || 0, colno: e.colno || 0 }, '*'); } catch (_) {}
 }, true);
 window.addEventListener('unhandledrejection', function (e) {
-  try {
-    var msg = (e.reason && e.reason.message) ? e.reason.message : String(e.reason);
-    parent.postMessage({ type: 'code-error', message: 'Promise: ' + msg }, '*');
-  } catch (_) {}
+  try { parent.postMessage({ type: 'code-error', message: 'Promise: ' + (e.reason && e.reason.message ? e.reason.message : String(e.reason)) }, '*'); } catch (_) {}
 });
-`}
 
 (function () {
   var _images = ${imageDataJSON};
@@ -894,9 +906,7 @@ window.addEventListener('unhandledrejection', function (e) {
   window.UPLOADED_IMAGES = window.imageUrl;
 
   var resMap = {};
-  _resources.forEach(function(r) {
-    resMap[r.name] = r.url;
-  });
+  _resources.forEach(function(r) { resMap[r.name] = r.url; });
   window.resourceUrl = resMap;
 
   if (window.__p5fitHooked) return;
@@ -991,58 +1001,30 @@ window.addEventListener('unhandledrejection', function (e) {
 ${safeCode}
 <\/script>
 <script>
-${isExport ? '' : `
 var _recorder = null;
 var _chunks = [];
 var _recordMime = '';
 
 function _startRecording() {
   var canvas = document.querySelector('canvas');
-  if (!canvas) {
-    parent.postMessage({ type: 'record-error', message: '画布尚未就绪' }, '*');
-    return;
-  }
-  if (!canvas.captureStream || typeof MediaRecorder === 'undefined') {
-    parent.postMessage({ type: 'record-error', message: '此浏览器不支持录制' }, '*');
-    return;
-  }
-  var candidates = [
-    'video/mp4;codecs=avc1',
-    'video/mp4',
-    'video/webm;codecs=vp9',
-    'video/webm;codecs=vp8',
-    'video/webm'
-  ];
+  if (!canvas) { parent.postMessage({ type: 'record-error', message: '画布尚未就绪' }, '*'); return; }
+  if (!canvas.captureStream || typeof MediaRecorder === 'undefined') { parent.postMessage({ type: 'record-error', message: '此浏览器不支持录制' }, '*'); return; }
+  var candidates = ['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'];
   var mime = '';
-  for (var i = 0; i < candidates.length; i++) {
-    if (MediaRecorder.isTypeSupported(candidates[i])) { mime = candidates[i]; break; }
-  }
-  if (!mime) {
-    parent.postMessage({ type: 'record-error', message: '无可用编码格式' }, '*');
-    return;
-  }
+  for (var i = 0; i < candidates.length; i++) { if (MediaRecorder.isTypeSupported(candidates[i])) { mime = candidates[i]; break; } }
+  if (!mime) { parent.postMessage({ type: 'record-error', message: '无可用编码格式' }, '*'); return; }
   _chunks = [];
   _recordMime = mime;
   var stream;
-  try {
-    stream = canvas.captureStream(30);
-    _recorder = new MediaRecorder(stream, { mimeType: mime });
-  } catch (err) {
-    parent.postMessage({ type: 'record-error', message: '创建录制器失败：' + err.message }, '*');
-    return;
-  }
-  _recorder.ondataavailable = function (ev) {
-    if (ev.data && ev.data.size > 0) _chunks.push(ev.data);
-  };
+  try { stream = canvas.captureStream(30); _recorder = new MediaRecorder(stream, { mimeType: mime }); }
+  catch (err) { parent.postMessage({ type: 'record-error', message: '创建录制器失败：' + err.message }, '*'); return; }
+  _recorder.ondataavailable = function (ev) { if (ev.data && ev.data.size > 0) _chunks.push(ev.data); };
   _recorder.onstop = function () {
     var isMP4 = _recordMime.indexOf('mp4') >= 0;
     var blob = new Blob(_chunks, { type: _recordMime });
     blob.arrayBuffer().then(function (buf) {
-      try {
-        parent.postMessage({ type: 'record-done', buffer: buf, isMP4: isMP4 }, '*', [buf]);
-      } catch (_) {
-        parent.postMessage({ type: 'record-done', buffer: buf, isMP4: isMP4 }, '*');
-      }
+      try { parent.postMessage({ type: 'record-done', buffer: buf, isMP4: isMP4 }, '*', [buf]); }
+      catch (_) { parent.postMessage({ type: 'record-done', buffer: buf, isMP4: isMP4 }, '*'); }
     });
     try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (_) {}
   };
@@ -1050,34 +1032,19 @@ function _startRecording() {
   parent.postMessage({ type: 'record-started' }, '*');
 }
 
-function _stopRecording() {
-  if (_recorder && _recorder.state !== 'inactive') {
-    try { _recorder.stop(); } catch (_) {}
-  }
-}
+function _stopRecording() { if (_recorder && _recorder.state !== 'inactive') { try { _recorder.stop(); } catch (_) {} } }
 
 window.addEventListener('message', function (e) {
   var cmd = e.data && e.data.type;
-  try {
-    if (cmd === 'record-start') {
-      _startRecording();
-    } else if (cmd === 'record-stop') {
-      _stopRecording();
-    }
-  } catch (_) {}
+  try { if (cmd === 'record-start') { _startRecording(); } else if (cmd === 'record-stop') { _stopRecording(); } } catch (_) {}
 });
 
-document.addEventListener('pointerdown', function (e) {
-  try { parent.postMessage({ type: 'outside-click' }, '*'); } catch (_) {}
-}, { passive: true, capture: true });
-`}
+document.addEventListener('pointerdown', function (e) { try { parent.postMessage({ type: 'outside-click' }, '*'); } catch (_) {} }, { passive: true, capture: true });
 
 ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (evt) {
   document.addEventListener(evt, function (e) { e.preventDefault(); }, { passive: false });
 });
-document.addEventListener('touchmove', function (e) {
-  if (e.touches.length > 1) e.preventDefault();
-}, { passive: false });
+document.addEventListener('touchmove', function (e) { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
 document.addEventListener('dblclick', function (e) { e.preventDefault(); }, { passive: false });
 <\/script>
 </body>
