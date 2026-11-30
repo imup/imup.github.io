@@ -827,6 +827,7 @@ function buildRuntimeHTML(userCode, isExport = false) {
   const safeCode = escapeUserCode(userCode);
   const imageDataJSON = getImageDataJSON();
   
+  // 资源路径处理：导出时转为相对路径
   const processedAssets = importedAssets.map(asset => {
     if (asset.sourceType === 'local' && isExport) {
       return {
@@ -838,6 +839,7 @@ function buildRuntimeHTML(userCode, isExport = false) {
   });
   const resJSON = JSON.stringify(processedAssets);
 
+  // [NEW] 动态构建注入脚本
   return `<!DOCTYPE html>
 <html>
 <head>
@@ -852,6 +854,7 @@ function buildRuntimeHTML(userCode, isExport = false) {
 </head>
 <body>
 <script>
+${isExport ? '' : `
 window.addEventListener('error', function (e) {
   try {
     parent.postMessage({
@@ -868,6 +871,7 @@ window.addEventListener('unhandledrejection', function (e) {
     parent.postMessage({ type: 'code-error', message: 'Promise: ' + msg }, '*');
   } catch (_) {}
 });
+`}
 
 (function () {
   var _images = ${imageDataJSON};
@@ -987,6 +991,7 @@ window.addEventListener('unhandledrejection', function (e) {
 ${safeCode}
 <\/script>
 <script>
+${isExport ? '' : `
 var _recorder = null;
 var _chunks = [];
 var _recordMime = '';
@@ -1065,6 +1070,7 @@ window.addEventListener('message', function (e) {
 document.addEventListener('pointerdown', function (e) {
   try { parent.postMessage({ type: 'outside-click' }, '*'); } catch (_) {}
 }, { passive: true, capture: true });
+`}
 
 ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (evt) {
   document.addEventListener(evt, function (e) { e.preventDefault(); }, { passive: false });
