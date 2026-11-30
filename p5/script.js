@@ -2500,7 +2500,6 @@ function init() {
     const v = parseFloat(localStorage.getItem(SPLIT_KEY));
     if (isFinite(v) && v > 0.1 && v < 0.9) splitRatio = v;
   } catch (_) {}
-
   try {
     const bg = localStorage.getItem(BG_KEY);
     if (bg === 'checker' || bg === 'white' || bg === 'dark') previewBg = bg;
