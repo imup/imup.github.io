@@ -823,13 +823,12 @@ btnImportUrlAsset.addEventListener('click', () => {
 });
 
 /* ================= 运行时 HTML ================= */
-function buildRuntimeHTML(userCode) {
+function buildRuntimeHTML(userCode, isExport = false) {
   const safeCode = escapeUserCode(userCode);
   const imageDataJSON = getImageDataJSON();
   
-  // [NEW] 将本地 Blob 资源转换为相对路径，方便导出后同目录直接运行
   const processedAssets = importedAssets.map(asset => {
-    if (asset.sourceType === 'local') {
+    if (asset.sourceType === 'local' && isExport) {
       return {
         ...asset,
         url: './' + encodeURIComponent(asset.name)
@@ -1293,7 +1292,7 @@ function shareOrDownload(blob, filename, onDone) {
 
 function saveHTML() {
   const code = editor.getValue();
-  const html = buildRuntimeHTML(code);
+  const html = buildRuntimeHTML(code, true);
   const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
   const filename = timestampFilename('sketch', 'html');
   shareOrDownload(blob, filename, (result, err) => {
