@@ -272,13 +272,14 @@ body {
 .tool-btn:hover { color: var(--text); background: var(--active); }
 .tool-btn:active:not(:disabled) { transform: scale(.94); }
 
-.tool-btn.ai-btn {
+.tool-btn.ai-btn, .tool-btn.code-mode-btn {
   color: var(--accent);
   padding: 0 6px;
 }
-.tool-btn.ai-btn:hover { background: var(--active); color: var(--accent); }
+.tool-btn.ai-btn:hover, .tool-btn.code-mode-btn:hover { background: var(--active); color: var(--accent); }
 .tool-btn.ai-btn.is-active { background: var(--active); color: var(--accent); }
-.tool-btn.ai-btn svg { display: block; }
+.tool-btn.ai-btn svg, .tool-btn.code-mode-btn svg { display: block; }
+.tool-btn.code-mode-btn[hidden] { display: none; }
 
 .tool-btn.anim-btn {
   position: absolute; left: 50%; top: 50%;
