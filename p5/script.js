@@ -752,10 +752,8 @@ function renderAssetList() {
 btnAssetsMenu.addEventListener('click', e => {
   e.stopPropagation();
   if (menuAssets.hidden) {
-    closeAllMenus();
-    menuAssets.hidden = false;
-    btnAssetsMenu.setAttribute('aria-expanded', 'true');
-    renderAssetList();
+    renderAssetList(); 
+    openMenu(menuAssets, btnAssetsMenu);
   } else {
     closeAllMenus();
   }
