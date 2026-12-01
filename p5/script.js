@@ -840,7 +840,7 @@ function buildRuntimeHTML(userCode, isExport = false) {
     importedAssets.forEach(asset => {
       const safeName = './' + encodeURIComponent(asset.name);
       // 匹配 resourceUrl['bgm.mp3'] 格式
-      const re = new RegExp(`resourceUrl\\s*\\[\\s*['"]${escapeRegExp(asset.name)}['"]\\s*\\]`, 'g');
+      const re = new RegExp(`src\\s*\\[\\s*['"]${escapeRegExp(asset.name)}['"]\\s*\\]`, 'g');
       exportCode = exportCode.replace(re, `'${safeName}'`);
     });
 
@@ -907,7 +907,7 @@ window.addEventListener('unhandledrejection', function (e) {
 
   var resMap = {};
   _resources.forEach(function(r) { resMap[r.name] = r.url; });
-  window.resourceUrl = resMap;
+  window.src = resMap;
 
   if (window.__p5fitHooked) return;
   window.__p5fitHooked = true;
@@ -2054,7 +2054,7 @@ function getSystemPrompt(useTools) {
    - imageMax：cover，填满目标区域裁边不变形
    - imageMin：contain，完整显示留边不变形
    不要用 preload 加载网络图片。
-3. 其他资源（音频、视频、数据文件）通过 resourceUrl['名'] 引用，名字见清单（如果有）。
+3. 其他资源（音频、视频、数据文件）通过 src['名'] 引用，名字见清单（如果有）。
 4. 若用户要求按图片比例建画布：在 setup 里读 img.width/img.height 计算尺寸，绝不硬编码。
 5. 禁止引入外部库，只使用 p5 1.x 语法。`;
 
@@ -2094,7 +2094,7 @@ function buildImageManifest(useVision, attached) {
     importedAssets.forEach(asset => {
       lines.push(`- ${asset.name} (${asset.type})`);
     });
-    lines.push(`其他资源引用方式：resourceUrl['名字']`);
+    lines.push(`其他资源引用方式：src['名字']`);
   }
 
   return lines.join('\n');
