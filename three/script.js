@@ -1654,19 +1654,6 @@ aiInput.addEventListener('input', function () {
 aiInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendAIMessage(); }
 });
-
-// 划词优化
-editor.on('cursorActivity', () => {
-  const selection = editor.getSelection();
-  if (selection && selection.trim().length > 0) {
-    const from = editor.getCursor('from');
-    const coords = editor.cursorCoords(from, 'window');
-    btnSelectionAI.hidden = false;
-    btnSelectionAI.style.left = coords.left + 'px';
-    btnSelectionAI.style.top = coords.top + 'px';
-  } else { btnSelectionAI.hidden = true; }
-});
-editor.on('blur', () => { setTimeout(() => { btnSelectionAI.hidden = true; }, 200); });
 btnSelectionAI.addEventListener('mousedown', (e) => { e.preventDefault(); });
 btnSelectionAI.addEventListener('click', () => {
   if (aiPane.hidden) openAIPanel();
@@ -1775,7 +1762,13 @@ async function initImages() {
 
 function init() {
   editor = CodeMirror.fromTextArea($('code'), {
-    mode: 'javascript', theme: 'material-darker', lineNumbers: true, indentUnit: 2, tabSize: 2, lineWrapping: false, autofocus: false
+    mode: 'javascript', 
+    theme: 'material-darker', 
+    lineNumbers: true, 
+    indentUnit: 2, 
+    tabSize: 2, 
+    lineWrapping: false, 
+    autofocus: false
   });
   editor.setSize('100%', '100%');
   cmWrapper = editor.getWrapperElement();
@@ -1796,6 +1789,22 @@ function init() {
   loadAIConfig(); updateSendState();
   applySplit(); setPreviewBg(previewBg); updateRecordButton(); updatePreview(); blurEditor();
   initImages();
+  
+  editor.on('cursorActivity', () => {
+    const selection = editor.getSelection();
+    if (selection && selection.trim().length > 0) {
+      const from = editor.getCursor('from');
+      const coords = editor.cursorCoords(from, 'window');
+      btnSelectionAI.hidden = false;
+      btnSelectionAI.style.left = coords.left + 'px';
+      btnSelectionAI.style.top = coords.top + 'px';
+    } else { 
+      btnSelectionAI.hidden = true; 
+    }
+  });
+  editor.on('blur', () => { 
+    setTimeout(() => { btnSelectionAI.hidden = true; }, 200); 
+  });
 }
 
 init();
