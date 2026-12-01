@@ -361,6 +361,9 @@ body {
 .CodeMirror { height: 100% !important; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; line-height: 1.55; touch-action: pan-x pan-y; }
 .CodeMirror-scroll, .CodeMirror-lines, .CodeMirror textarea { touch-action: pan-x pan-y; }
 
+/* 错误行高亮 */
+.cm-error-line { background: rgba(220, 38, 38, 0.2); }
+
 /* ================= AI 面板（亮色） ================= */
 .ai-pane {
   position: absolute; inset: 0;
@@ -472,15 +475,15 @@ body {
 }
 .ai-input-pill {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   gap: 4px;
   padding: 4px;
   background: #f8fafc;
   border: 1px solid var(--border);
-  border-radius: 22px;
+  border-radius: 20px;
   min-height: 40px;
 }
-.ai-plus-wrap { position: relative; flex: 0 0 auto; }
+.ai-plus-wrap { position: relative; flex: 0 0 auto; margin-bottom: 2px; }
 .ai-plus {
   width: 32px; height: 32px;
   display: grid; place-items: center;
@@ -499,12 +502,16 @@ body {
   flex: 1 1 auto;
   min-width: 0;
   height: 32px;
-  padding: 0 6px;
+  padding: 6px;
   font-family: inherit; font-size: 13px;
   color: var(--text);
   background: transparent;
   border: 0;
   outline: none;
+  resize: none;
+  line-height: 1.4;
+  max-height: 120px;
+  overflow-y: auto;
 }
 .ai-input::placeholder { color: var(--text-muted); }
 
@@ -518,6 +525,7 @@ body {
   cursor: pointer; touch-action: manipulation;
   transition: background .14s, opacity .14s;
   outline: none; -webkit-tap-highlight-color: transparent;
+  margin-bottom: 2px;
 }
 .ai-send:hover:not(:disabled) { background: var(--accent-hover); }
 .ai-send:disabled { opacity: .4; cursor: not-allowed; }
@@ -614,7 +622,6 @@ body {
   margin-top: 3px; line-height: 1.4;
 }
 
-/* 测试结果横幅 */
 .ai-modal__test-result-row {
   margin-top: 14px;
   padding: 8px 10px;
@@ -642,7 +649,6 @@ body {
   border-color: var(--border);
 }
 
-/* 底部按钮组 */
 .ai-modal__actions {
   display: flex; align-items: center; gap: 8px;
   margin-top: 16px;
@@ -678,8 +684,10 @@ body {
   transition: opacity .22s, transform .22s;
   z-index: 999;
   max-width: calc(100vw - 40px);
+  cursor: pointer;
 }
 .toast.is-show { opacity: 1; transform: translate(-50%, 0); }
+.toast.is-error { background: rgba(220,38,38,.94); }
 
 @media (max-width: 720px) {
   .splitter { flex-basis: 32px; padding: 0 4px; }
