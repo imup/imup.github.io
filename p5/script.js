@@ -80,27 +80,20 @@ let cmWrapper = null;
 let renderTimer = null;
 let inputTimer = 0;
 let toastTimer = null;
-
 let stageScale = 1;
 let splitRatio = 0.8;
 let lastEditorVisible = true;
-
 let previewBg = 'checker';
 let wrapEnabled = false;
 let autoPreviewEnabled = true;
-
 let isRecording = false;
 let pendingRecord = null;
-
 let uploadedImages = [];
 let imgSeq = 0;
 let _imageJSONCache = { key: '', json: '{}' };
-
-// 导入的纯内存资源（刷新即丢）
-let importedAssets = []; // { name, type, sourceType: 'local'|'url', url }
+let importedAssets = [];
 let assetSeq = 0;
 
-/* 工具栏图标 */
 const ICON_AI = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3L13.8 9.2L20 11L13.8 12.8L12 19L10.2 12.8L4 11L10.2 9.2L12 3Z" fill="currentColor"/></svg>`;
 const ICON_CODE = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9.4 16.6L4.8 12l4.6-4.6L8 6l-6 6 6 6 1.4-1.4zm5.2 0l4.6-4.6-4.6-4.6L16 6l6 6-6 6-1.4-1.4z" fill="currentColor"/></svg>`;
 
@@ -179,7 +172,6 @@ function blurEditor() {
     if (input && document.activeElement === input) input.blur();
   } catch (_) {}
 }
-
 function blurActiveElement() {
   const ae = document.activeElement;
   if (ae && ae !== document.body) {
@@ -187,13 +179,11 @@ function blurActiveElement() {
   }
   blurEditor();
 }
-
 function timestampFilename(prefix, ext) {
   const d = new Date();
   const p = n => String(n).padStart(2, '0');
   return `${prefix}_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.${ext}`;
 }
-
 function escapeRegExp(s) {
   return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -223,12 +213,9 @@ function draw() {
 }
 `;
 }
-
 function escapeUserCode(code) {
   return String(code).replace(/<\/script/gi, '<\\/script');
 }
-
-/* ================= 图片与资源 ================= */
 
 function sanitizeImageName(originalName, existingNames) {
   const dotIdx = originalName.lastIndexOf('.');
@@ -236,7 +223,6 @@ function sanitizeImageName(originalName, existingNames) {
   const allowedExt = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp'];
   const ext = allowedExt.includes(rawExt) ? rawExt : '.png';
   const base = originalName.slice(0, dotIdx >= 0 ? dotIdx : originalName.length);
-
   if (/^[A-Za-z0-9_-]+$/.test(base)) {
     let name = base + ext;
     let i = 1;
@@ -246,7 +232,6 @@ function sanitizeImageName(originalName, existingNames) {
     }
     return name;
   }
-
   let candidate;
   do {
     imgSeq++;
@@ -254,12 +239,10 @@ function sanitizeImageName(originalName, existingNames) {
   } while (existingNames.has(candidate));
   return candidate;
 }
-
 function sanitizeAssetName(originalName, existingNames) {
   const dotIdx = originalName.lastIndexOf('.');
   const ext = dotIdx >= 0 ? originalName.slice(dotIdx).toLowerCase() : '';
   const base = originalName.slice(0, dotIdx >= 0 ? dotIdx : originalName.length);
-
   if (/^[A-Za-z0-9_-]+$/.test(base) && base.length > 0) {
     let name = base + ext;
     let i = 1;
@@ -269,7 +252,6 @@ function sanitizeAssetName(originalName, existingNames) {
     }
     return name;
   }
-
   let candidate;
   do {
     assetSeq++;
@@ -277,7 +259,6 @@ function sanitizeAssetName(originalName, existingNames) {
   } while (existingNames.has(candidate));
   return candidate;
 }
-
 function compressImage(file) {
   return new Promise((resolve, reject) => {
     if (!file.type || !file.type.startsWith('image/')) { reject(new Error('不是图片文件')); return; }
@@ -380,28 +361,23 @@ function renderImageList() {
   }
   imgList.hidden = false;
   imgList.innerHTML = '';
-
   const selectedCount = uploadedImages.filter(i => i.selected).length;
   const header = document.createElement('div');
   header.className = 'img-list__header';
   header.textContent = '图片（' + selectedCount + '/' + uploadedImages.length + ' 已选）';
   imgList.appendChild(header);
-
   uploadedImages.forEach(img => {
     const item = document.createElement('div');
     item.className = 'img-item' + (img.selected ? ' is-selected' : '');
-
     const check = document.createElement('span');
     check.className = 'img-item__check';
     check.textContent = img.selected ? '✓' : '□';
     item.appendChild(check);
-
     const name = document.createElement('span');
     name.className = 'img-item__name';
     name.textContent = img.name;
     name.title = img.name + '（长按改名）';
     item.appendChild(name);
-
     const del = document.createElement('button');
     del.type = 'button';
     del.className = 'img-item__del';
@@ -412,7 +388,6 @@ function renderImageList() {
       deleteImage(img.name);
     });
     item.appendChild(del);
-
     item.addEventListener('click', (e) => {
       if (e.target === del || del.contains(e.target)) return;
       if (e.target === name || name.contains(e.target)) {
@@ -420,9 +395,7 @@ function renderImageList() {
       }
       toggleImage(img.name);
     });
-
     attachRenameHandlers(item, name, img);
-
     imgList.appendChild(item);
   });
 }
@@ -431,11 +404,9 @@ function attachRenameHandlers(item, nameEl, img) {
   let lpTimer = null;
   let lpTriggered = false;
   let pendingFocusInput = null;
-
   const startRename = () => {
     if (nameEl.querySelector('input')) return;
     nameEl.dataset.renaming = '1';
-
     const currentName = img.name;
     const input = document.createElement('input');
     input.type = 'text';
@@ -444,7 +415,6 @@ function attachRenameHandlers(item, nameEl, img) {
     nameEl.textContent = '';
     nameEl.appendChild(input);
     pendingFocusInput = input;
-
     let finished = false;
     const finish = (save) => {
       if (finished) return;
@@ -463,7 +433,6 @@ function attachRenameHandlers(item, nameEl, img) {
         renderImageList();
       }
     };
-
     input.addEventListener('blur', () => finish(true));
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
@@ -477,7 +446,6 @@ function attachRenameHandlers(item, nameEl, img) {
     input.addEventListener('pointerdown', (e) => e.stopPropagation());
     input.addEventListener('click', (e) => e.stopPropagation());
   };
-
   nameEl.addEventListener('pointerdown', (e) => {
     if (e.button !== undefined && e.button !== 0) return;
     lpTriggered = false;
@@ -487,11 +455,9 @@ function attachRenameHandlers(item, nameEl, img) {
       startRename();
     }, 500);
   });
-
   const cancelLP = () => {
     if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; }
   };
-
   nameEl.addEventListener('pointerup', () => {
     cancelLP();
     if (pendingFocusInput) {
@@ -503,14 +469,11 @@ function attachRenameHandlers(item, nameEl, img) {
       } catch (_) {}
     }
   });
-
   nameEl.addEventListener('pointercancel', () => {
     cancelLP();
     pendingFocusInput = null;
   });
-
   nameEl.addEventListener('pointerleave', cancelLP);
-
   nameEl.addEventListener('click', (e) => {
     if (lpTriggered) {
       e.stopPropagation();
@@ -518,30 +481,24 @@ function attachRenameHandlers(item, nameEl, img) {
       lpTriggered = false;
     }
   }, true);
-
   nameEl.addEventListener('contextmenu', (e) => e.preventDefault());
 }
 
 function sanitizeRename(raw, currentName) {
   const trimmed = String(raw || '').trim();
   if (!trimmed) return currentName;
-
   const curDot = currentName.lastIndexOf('.');
   const curExt = curDot >= 0 ? currentName.slice(curDot).toLowerCase() : '.png';
-
   const dotIdx = trimmed.lastIndexOf('.');
   const rawExt = dotIdx >= 0 ? trimmed.slice(dotIdx).toLowerCase() : '';
   const allowedExt = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp'];
   const ext = allowedExt.includes(rawExt) ? rawExt : curExt;
-
   const base = trimmed.slice(0, dotIdx >= 0 ? dotIdx : trimmed.length);
   const safeBase = base.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60);
-
   if (!safeBase) {
     imgSeq++;
     return 'img_' + imgSeq + ext;
   }
-
   let candidate = safeBase + ext;
   const existing = new Set(
     uploadedImages.filter(i => i.name !== currentName).map(i => i.name)
@@ -557,9 +514,7 @@ function sanitizeRename(raw, currentName) {
 async function doRenameImage(oldName, newName) {
   const img = uploadedImages.find(i => i.name === oldName);
   if (!img) return;
-
   img.name = newName;
-
   try {
     const db = await openImageDB();
     await new Promise((resolve) => {
@@ -576,18 +531,15 @@ async function doRenameImage(oldName, newName) {
       tx.onerror = () => resolve();
     });
   } catch (_) {}
-
   const code = editor.getValue();
   const o = escapeRegExp(oldName);
   const bracketRe = new RegExp(`(imageUrl|imageMax|imageMin|UPLOADED_IMAGES)(\\s*\\[\\s*)(['"])${o}\\3(\\s*\\])`, 'g');
   const dotRe = new RegExp(`(imageUrl|imageMax|imageMin|UPLOADED_IMAGES)\\.${o}\\b`, 'g');
-
   let totalRefs = 0;
   const m1 = code.match(bracketRe);
   const m2 = code.match(dotRe);
   if (m1) totalRefs += m1.length;
   if (m2) totalRefs += m2.length;
-
   if (totalRefs > 0) {
     if (confirm(`代码中有 ${totalRefs} 处引用了「${oldName}」，是否替换为「${newName}」？`)) {
       let newCode = code;
@@ -597,7 +549,6 @@ async function doRenameImage(oldName, newName) {
       saveDraft();
     }
   }
-
   renderImageList();
   schedulePreview();
   updateAIImageBar();
@@ -613,7 +564,6 @@ function toggleImage(name) {
   schedulePreview();
   updateAIImageBar();
 }
-
 function deleteImage(name) {
   if (!confirm('删除图片「' + name + '」？')) return;
   const idx = uploadedImages.findIndex(i => i.name === name);
@@ -634,11 +584,9 @@ btnUploadImage.addEventListener('click', () => {
 imageInput.addEventListener('change', async (e) => {
   const files = Array.from(e.target.files || []);
   if (files.length === 0) return;
-
   btnUploadImage.disabled = true;
   btnUploadImage.classList.add('is-loading');
   const originalText = btnUploadImage.textContent;
-
   for (let i = 0; i < files.length; i++) {
     const file = files[i];
     btnUploadImage.textContent = '压缩中 ' + (i + 1) + '/' + files.length;
@@ -656,7 +604,6 @@ imageInput.addEventListener('change', async (e) => {
       showToast('「' + file.name + '」上传失败：' + err.message);
     }
   }
-
   btnUploadImage.textContent = originalText;
   btnUploadImage.classList.remove('is-loading');
   btnUploadImage.disabled = false;
@@ -679,7 +626,6 @@ function getImageDataJSON() {
   });
   const key = keyParts.join('|');
   if (key === _imageJSONCache.key) return _imageJSONCache.json;
-
   const obj = {};
   uploadedImages.forEach(img => {
     if (img.selected) obj[img.name] = img.dataURL;
@@ -689,7 +635,6 @@ function getImageDataJSON() {
   return json;
 }
 
-/* ================= 资源管理 ================= */
 function getAssetType(ext) {
   ext = ext.toLowerCase();
   if (['.mp3', '.wav', '.ogg', '.m4a'].includes(ext)) return 'audio';
@@ -706,29 +651,23 @@ function renderAssetList() {
   }
   assetList.hidden = false;
   assetList.innerHTML = '';
-
   const header = document.createElement('div');
   header.className = 'asset-list__header';
   header.textContent = '已导入资源（' + importedAssets.length + '）';
   assetList.appendChild(header);
-
   const icons = { audio: '🎵', video: '🎬', font: '🔤', data: '📄' };
-
   importedAssets.forEach(asset => {
     const item = document.createElement('div');
     item.className = 'asset-item';
-
     const icon = document.createElement('span');
     icon.className = 'asset-item__icon';
     icon.textContent = icons[asset.type] || '📄';
     item.appendChild(icon);
-
     const name = document.createElement('span');
     name.className = 'asset-item__name';
     name.textContent = asset.name;
     name.title = asset.name + (asset.sourceType === 'local' ? ' (本地临时文件)' : ' (网络链接)');
     item.appendChild(name);
-
     const del = document.createElement('button');
     del.type = 'button';
     del.className = 'asset-item__del';
@@ -737,14 +676,13 @@ function renderAssetList() {
     del.addEventListener('click', (e) => {
       e.stopPropagation();
       if (asset.sourceType === 'local' && asset.url.startsWith('blob:')) {
-        URL.revokeObjectURL(asset.url); // 释放内存
+        URL.revokeObjectURL(asset.url);
       }
       importedAssets = importedAssets.filter(a => a.name !== asset.name);
       renderAssetList();
       schedulePreview();
     });
     item.appendChild(del);
-
     assetList.appendChild(item);
   });
 }
@@ -752,7 +690,7 @@ function renderAssetList() {
 btnAssetsMenu.addEventListener('click', e => {
   e.stopPropagation();
   if (menuAssets.hidden) {
-    renderAssetList(); 
+    renderAssetList();
     openMenu(menuAssets, btnAssetsMenu);
   } else {
     closeAllMenus();
@@ -768,12 +706,10 @@ btnImportLocalAsset.addEventListener('click', () => {
 assetInput.addEventListener('change', (e) => {
   const files = Array.from(e.target.files || []);
   if (files.length === 0) return;
-  
   const existingNames = new Set([
     ...uploadedImages.map(i => i.name),
     ...importedAssets.map(a => a.name)
   ]);
-
   for (const file of files) {
     if (file.size > 100 * 1024 * 1024) {
       showToast('「' + file.name + '」超过 100MB 限制');
@@ -781,14 +717,11 @@ assetInput.addEventListener('change', (e) => {
     }
     const safeName = sanitizeAssetName(file.name, existingNames);
     existingNames.add(safeName);
-    
     const ext = safeName.slice(safeName.lastIndexOf('.'));
     const type = getAssetType(ext);
     const url = URL.createObjectURL(file);
-    
     importedAssets.push({ name: safeName, type, sourceType: 'local', url });
   }
-  
   renderAssetList();
   schedulePreview();
 });
@@ -801,14 +734,12 @@ btnImportUrlAsset.addEventListener('click', () => {
     const u = new URL(url);
     let filename = u.pathname.split('/').pop() || 'remote_file';
     if (!filename.includes('.')) filename += '.file';
-    
     const existingNames = new Set([
       ...uploadedImages.map(i => i.name),
       ...importedAssets.map(a => a.name)
     ]);
     const safeName = sanitizeAssetName(filename, existingNames);
     const ext = safeName.slice(safeName.lastIndexOf('.'));
-    
     importedAssets.push({
       name: safeName,
       type: getAssetType(ext),
@@ -822,29 +753,19 @@ btnImportUrlAsset.addEventListener('click', () => {
   }
 });
 
-/* ================= 运行时 HTML ================= */
 function buildRuntimeHTML(userCode, isExport = false) {
-  // [NEW] 如果是导出模式，进行静态替换并返回极简版 HTML
   if (isExport) {
     let exportCode = userCode;
-
-    // 1. 替换图片变量为相对路径字符串
     uploadedImages.forEach(img => {
       const safeName = './' + encodeURIComponent(img.name);
-      // 匹配 imageUrl['c1.jpg'] / imageMax['c1.jpg'] 等格式
       const re = new RegExp(`(?:imageUrl|imageMax|imageMin)\\s*\\[\\s*['"]${escapeRegExp(img.name)}['"]\\s*\\]`, 'g');
       exportCode = exportCode.replace(re, `'${safeName}'`);
     });
-
-    // 2. 替换其他资源变量为相对路径字符串
     importedAssets.forEach(asset => {
       const safeName = './' + encodeURIComponent(asset.name);
-      // 匹配 resourceUrl['bgm.mp3'] 格式
-      const re = new RegExp(`src\\s*\\[\\s*['"]${escapeRegExp(asset.name)}['"]\\s*\\]`, 'g');
+      const re = new RegExp(`(?:src|resourceUrl)\\s*\\[\\s*['"]${escapeRegExp(asset.name)}['"]\\s*\\]`, 'g');
       exportCode = exportCode.replace(re, `'${safeName}'`);
     });
-
-    // 3. 返回最纯净的 HTML（无任何多余注入）
     return `<!DOCTYPE html>
 <html>
 <head>
@@ -862,7 +783,6 @@ ${escapeUserCode(exportCode)}
 </html>`;
   }
 
-  // ======= 以下是实时预览的原有逻辑（保持不变） =======
   const safeCode = escapeUserCode(userCode);
   const imageDataJSON = getImageDataJSON();
   const resJSON = JSON.stringify(importedAssets);
@@ -908,6 +828,7 @@ window.addEventListener('unhandledrejection', function (e) {
   var resMap = {};
   _resources.forEach(function(r) { resMap[r.name] = r.url; });
   window.src = resMap;
+  window.resourceUrl = window.src;
 
   if (window.__p5fitHooked) return;
   window.__p5fitHooked = true;
@@ -1055,14 +976,12 @@ function updatePreview() {
   const code = editor ? editor.getValue() : buildTemplate();
   previewEl.srcdoc = buildRuntimeHTML(code);
 }
-
 function schedulePreview() {
   if (isRecording) return;
   if (!autoPreviewEnabled) return;
   clearTimeout(renderTimer);
   renderTimer = setTimeout(updatePreview, 300);
 }
-
 function runCode() {
   if (isRecording) { showToast('录制中，无法运行'); return; }
   clearTimeout(inputTimer);
@@ -1074,32 +993,27 @@ function runCode() {
   btnRun.classList.add('spinning');
   setTimeout(() => btnRun.classList.remove('spinning'), 520);
 }
-
 function applyStageTransform() {
   previewStage.style.transform = `scale(${stageScale})`;
   zoomResetBtn.textContent = Math.round(stageScale * 100) + '%';
 }
-
 function zoomByButton(factor) {
   const newScale = clamp(stageScale * factor, 0.25, 8);
   if (newScale === stageScale) return;
   stageScale = newScale;
   applyStageTransform();
 }
-
 function setPreviewBg(bg) {
   previewBg = bg;
   previewWrap.className = 'preview-wrap bg-' + bg;
   bgBtns.forEach(b => b.classList.toggle('is-active', b.dataset.bg === bg));
   try { localStorage.setItem(BG_KEY, bg); } catch (_) {}
 }
-
 function postToIframe(type) {
   try {
     if (previewEl.contentWindow) previewEl.contentWindow.postMessage({ type }, '*');
   } catch (_) {}
 }
-
 function updateWrapLabel() {
   if (wrapEnabled) btnWrapToggle.innerHTML = '自动换行 <span class="wrap-check">✓</span>';
   else btnWrapToggle.textContent = '自动换行';
@@ -1110,7 +1024,6 @@ function setWrap(on) {
   updateWrapLabel();
   try { localStorage.setItem(WRAP_KEY, wrapEnabled ? '1' : '0'); } catch (_) {}
 }
-
 function updateAutoPreviewLabel() {
   if (autoPreviewEnabled) btnAutoPreviewToggle.innerHTML = '自动预览 <span class="wrap-check">✓</span>';
   else btnAutoPreviewToggle.textContent = '自动预览';
@@ -1121,7 +1034,6 @@ function setAutoPreview(on) {
   try { localStorage.setItem(AUTO_PREVIEW_KEY, autoPreviewEnabled ? '1' : '0'); } catch (_) {}
   if (autoPreviewEnabled && !isRecording && editor) updatePreview();
 }
-
 function formatCode() {
   if (typeof js_beautify === 'undefined') { showToast('格式化库未加载，请检查网络'); return; }
   try {
@@ -1146,7 +1058,6 @@ function formatCode() {
     showToast('格式化失败：' + (err && err.message || '未知错误'));
   }
 }
-
 function clearCode() {
   if (isRecording) { showToast('录制中，无法清空'); return; }
   if (!editor) return;
@@ -1155,7 +1066,6 @@ function clearCode() {
   const lastCh = editor.getLine(lastLine).length;
   editor.replaceRange('', { line: 0, ch: 0 }, { line: lastLine, ch: lastCh });
 }
-
 function dataURLToBlob(dataURL) {
   const parts = dataURL.split(',');
   const m = parts[0].match(/:(.*?);/);
@@ -1166,12 +1076,9 @@ function dataURLToBlob(dataURL) {
   for (let i = 0; i < n; i++) u8arr[i] = bstr.charCodeAt(i);
   return new Blob([u8arr], { type: mime });
 }
-
 function isIOSDevice() {
-  return /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-         (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 }
-
 function fallbackDownloadBlob(blob, filename) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -1182,7 +1089,6 @@ function fallbackDownloadBlob(blob, filename) {
   document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
-
 function capturePNG() {
   let canvas = null;
   try {
@@ -1191,7 +1097,6 @@ function capturePNG() {
   } catch (_) {}
   if (!canvas) { showToast('无法获取画布，请稍后重试'); return; }
   const filename = timestampFilename('sketch', 'png');
-
   try {
     const dataURL = canvas.toDataURL('image/png');
     if (!dataURL || dataURL === 'data:,' || dataURL.length < 100) {
@@ -1199,7 +1104,6 @@ function capturePNG() {
       return;
     }
     const blob = dataURLToBlob(dataURL);
-
     if (isIOSDevice()) {
       try {
         const file = new File([blob], filename, { type: 'image/png' });
@@ -1213,7 +1117,6 @@ function capturePNG() {
         }
       } catch (_) {}
     }
-
     fallbackDownloadBlob(blob, filename);
   } catch (err) {
     if (err && err.name === 'SecurityError') {
@@ -1223,31 +1126,18 @@ function capturePNG() {
     }
   }
 }
-
-function legacyDownload(blob, filename) {
-  fallbackDownloadBlob(blob, filename);
-}
-
+function legacyDownload(blob, filename) { fallbackDownloadBlob(blob, filename); }
 function guessMime(filename, fallback) {
   const ext = String(filename).split('.').pop().toLowerCase();
-  const map = {
-    html: 'text/html', htm: 'text/html',
-    mp4: 'video/mp4', webm: 'video/webm',
-    png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg'
-  };
+  const map = { html: 'text/html', htm: 'text/html', mp4: 'video/mp4', webm: 'video/webm', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg' };
   return map[ext] || fallback || 'application/octet-stream';
 }
-
 function shareOrDownload(blob, filename, onDone) {
-  const mime = blob.type && blob.type.indexOf('application/octet-stream') === -1
-    ? blob.type : guessMime(filename, blob.type);
+  const mime = blob.type && blob.type.indexOf('application/octet-stream') === -1 ? blob.type : guessMime(filename, blob.type);
   let file = null;
   try { file = new File([blob], filename, { type: mime }); } catch (_) {}
-
   const isCoarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
-  const canShareFiles = !!(isCoarse && file && navigator.share && navigator.canShare &&
-                          navigator.canShare({ files: [file] }));
-
+  const canShareFiles = !!(isCoarse && file && navigator.share && navigator.canShare && navigator.canShare({ files: [file] }));
   if (canShareFiles) {
     navigator.share({ files: [file] })
       .then(() => { onDone && onDone('shared'); })
@@ -1258,11 +1148,9 @@ function shareOrDownload(blob, filename, onDone) {
       });
     return;
   }
-
   legacyDownload(blob, filename);
   onDone && onDone('downloaded');
 }
-
 function saveHTML() {
   const code = editor.getValue();
   const html = buildRuntimeHTML(code, true);
@@ -1272,11 +1160,9 @@ function saveHTML() {
     if (result === 'failed') showToast('保存失败，请重试' + (err && err.message ? '：' + err.message : ''));
   });
 }
-
 function setEditorReadOnly(on) {
   if (editor) editor.setOption('readOnly', on ? 'nocursor' : false);
 }
-
 function updateRecordButton() {
   if (isRecording) {
     btnRecordMP4.textContent = '停止录制';
@@ -1294,7 +1180,6 @@ function updateRecordButton() {
     btnDiscardRecord.hidden = true;
   }
 }
-
 function handleRecordClick() {
   if (isRecording) { postToIframe('record-stop'); return; }
   if (pendingRecord) {
@@ -1311,20 +1196,17 @@ function handleRecordClick() {
   }
   postToIframe('record-start');
 }
-
 function closeAllMenus() {
   menuRight.hidden = true;
   menuLeft.hidden = true;
   previewMenu.hidden = true;
   if (menuAssets) menuAssets.hidden = true;
   if (aiModelPopup) aiModelPopup.hidden = true;
-  
   btnMenuRight.setAttribute('aria-expanded', 'false');
   btnMenuLeft.setAttribute('aria-expanded', 'false');
   btnPreviewMenu.setAttribute('aria-expanded', 'false');
   if (btnAssetsMenu) btnAssetsMenu.setAttribute('aria-expanded', 'false');
 }
-
 function openMenu(menu, btn) {
   closeAllMenus();
   menu.hidden = false;
@@ -1346,52 +1228,33 @@ function openMenu(menu, btn) {
     }
   }
 }
-
-btnMenuRight.addEventListener('click', e => {
-  e.stopPropagation();
-  if (menuRight.hidden) openMenu(menuRight, btnMenuRight); else closeAllMenus();
-});
-btnMenuLeft.addEventListener('click', e => {
-  e.stopPropagation();
-  if (menuLeft.hidden) openMenu(menuLeft, btnMenuLeft); else closeAllMenus();
-});
-btnPreviewMenu.addEventListener('click', e => {
-  e.stopPropagation();
-  if (previewMenu.hidden) openMenu(previewMenu, btnPreviewMenu); else closeAllMenus();
-});
+btnMenuRight.addEventListener('click', e => { e.stopPropagation(); if (menuRight.hidden) openMenu(menuRight, btnMenuRight); else closeAllMenus(); });
+btnMenuLeft.addEventListener('click', e => { e.stopPropagation(); if (menuLeft.hidden) openMenu(menuLeft, btnMenuLeft); else closeAllMenus(); });
+btnPreviewMenu.addEventListener('click', e => { e.stopPropagation(); if (previewMenu.hidden) openMenu(previewMenu, btnPreviewMenu); else closeAllMenus(); });
 
 document.addEventListener('pointerdown', e => {
   if (e.target.closest('.ai-modal')) return;
   if (e.target.closest('#btnAIModelPlus')) return;
   if (e.target.closest('#aiModelPopup')) return;
   if (e.target.closest('.menu, #btnMenuRight, #btnPreviewMenu, #btnMenuLeft, #btnAssetsMenu')) return;
-
-  const anyOpen = !menuRight.hidden || !previewMenu.hidden || !menuLeft.hidden || !menuAssets.hidden ||
-                  (aiModelPopup && !aiModelPopup.hidden);
+  const anyOpen = !menuRight.hidden || !previewMenu.hidden || !menuLeft.hidden || !menuAssets.hidden || (aiModelPopup && !aiModelPopup.hidden);
   closeAllMenus();
-
-  if (e.target.closest('#previewWrap') &&
-      !e.target.closest('.preview-menu-wrap, .view-controls')) {
+  if (e.target.closest('#previewWrap') && !e.target.closest('.preview-menu-wrap, .view-controls')) {
     blurActiveElement();
     return;
   }
-
-  if (!aiPane.hidden && e.target.closest('.ai-pane') &&
-      !e.target.closest('.ai-input-row, .ai-result')) {
+  if (!aiPane.hidden && e.target.closest('.ai-pane') && !e.target.closest('.ai-input-row, .ai-result')) {
     blurActiveElement();
     return;
   }
-
   if (anyOpen) blurActiveElement();
 });
 
-/* ===== 分栏布局 ===== */
 function applySplit() {
   const EPS = 0.0001;
   const dragging = splitDragging;
   const previewHidden = !dragging && splitRatio <= EPS;
   const editorHidden = !dragging && splitRatio >= 1 - EPS;
-
   if (previewHidden) {
     previewWrap.style.flex = '0 0 0px';
     previewWrap.style.minHeight = '0';
@@ -1413,22 +1276,18 @@ function applySplit() {
     editorWrap.style.minHeight = minE + 'px';
     editorWrap.style.overflow = '';
   }
-
   const visible = !editorHidden;
   if (editor && visible !== lastEditorVisible) {
     lastEditorVisible = visible;
     if (visible) requestAnimationFrame(() => { try { editor.refresh(); } catch (_) {} });
   }
-
   if (!dragging) {
     try { localStorage.setItem(SPLIT_KEY, String(splitRatio)); } catch (_) {}
   }
 }
-
 function refreshEditorSoon() {
   if (editor) requestAnimationFrame(() => { try { editor.refresh(); } catch (_) {} });
 }
-
 let splitDragging = false, splitMoved = false;
 let splitStartY = 0, splitStartH = 0;
 let lastDownTime = 0, lastDownY = 0;
@@ -1453,7 +1312,6 @@ function onSplitDown(e) {
   document.body.style.cursor = 'ns-resize';
   document.body.style.userSelect = 'none';
 }
-
 function onSplitMove(e) {
   if (!splitDragging) return;
   const dy = e.clientY - splitStartY;
@@ -1465,7 +1323,6 @@ function onSplitMove(e) {
   splitRatio = clamp((splitStartH + dy) / totalH, 0, 1);
   applySplit();
 }
-
 function onSplitUp(e) {
   if (!splitDragging) return;
   splitDragging = false;
@@ -1524,7 +1381,6 @@ function loadDraft() {
   return null;
 }
 
-/* ================= AI 配置 ================= */
 function loadAIConfig() {
   try {
     const raw = localStorage.getItem(AI_STORE_KEY);
@@ -1559,7 +1415,6 @@ function getModelLabel(id) {
   return AI_PRESETS[id].label;
 }
 
-/* ================= AI 面板 ================= */
 function openAIPanel() {
   aiPane.hidden = false;
   if (cmWrapper) cmWrapper.style.display = 'none';
@@ -1567,7 +1422,6 @@ function openAIPanel() {
   btnAI.innerHTML = ICON_CODE;
   btnAI.title = '代码编辑';
   btnAI.setAttribute('aria-label', '代码编辑');
-
   updateSendState();
   updateAIImageBar();
   setTimeout(() => { try { aiInput.focus(); } catch (_) {} }, 80);
@@ -1579,11 +1433,9 @@ function closeAIPanel() {
   btnAI.innerHTML = ICON_AI;
   btnAI.title = 'AI 助手';
   btnAI.setAttribute('aria-label', 'AI 助手');
-
   try { aiInput.blur(); } catch (_) {}
   if (editor) requestAnimationFrame(() => { try { editor.refresh(); } catch (_) {} });
 }
-
 function updateSendState() {
   btnAISend.disabled = aiSending || !isAIConfigured(aiConfig.current);
 }
@@ -1596,13 +1448,10 @@ function updateAIImageBar() {
   }
   aiImageBar.hidden = false;
   aiImageBar.innerHTML = '';
-
   const id = aiConfig.current;
   const canVision = id && isAIConfigured(id) && modelCanVision(id);
-
   const attached = canVision ? selected.slice(0, IMG_ATTACH_LIMIT) : [];
   const overLimit = canVision ? selected.slice(IMG_ATTACH_LIMIT) : [];
-
   let prefix;
   if (!id) {
     prefix = '📎 未选择模型';
@@ -1613,12 +1462,10 @@ function updateAIImageBar() {
   } else {
     prefix = `📎 本次发送 ${attached.length} 张`;
   }
-
   const text = document.createElement('span');
   text.className = 'ai-image-bar__text';
   text.textContent = prefix;
   aiImageBar.appendChild(text);
-
   selected.forEach(img => {
     const chip = document.createElement('span');
     chip.className = 'ai-image-bar__chip';
@@ -1637,22 +1484,16 @@ function positionAIModelPopup() {
   aiModelPopup.style.visibility = 'hidden';
   const popupW = aiModelPopup.offsetWidth;
   const popupH = aiModelPopup.offsetHeight;
-  
-  // [FIX] 兼容 iOS 键盘弹起时的偏移
   const vv = window.visualViewport;
   const offsetTop = vv ? vv.offsetTop : 0;
   const offsetLeft = vv ? vv.offsetLeft : 0;
   const vh = vv ? vv.height : window.innerHeight;
   const vw = vv ? vv.width : window.innerWidth;
-
-  // rect 获取的是相对可视区域的坐标，将其换算为相对物理屏幕的坐标
   const actualTop = rect.top + offsetTop;
   const actualBottom = rect.bottom + offsetTop;
   const actualLeft = rect.left + offsetLeft;
-
   const spaceAbove = actualTop;
   const spaceBelow = window.innerHeight - actualBottom;
-
   let top, left;
   if (spaceAbove >= popupH + gap || spaceAbove >= spaceBelow) {
     top = actualTop - popupH - gap;
@@ -1660,15 +1501,12 @@ function positionAIModelPopup() {
     top = actualBottom + gap;
   }
   left = actualLeft;
-
   if (left + popupW > vw + offsetLeft - 8) {
     left = Math.max(8, vw + offsetLeft - popupW - 8);
   }
-  
   if (top < 8) {
     top = 8;
   }
-
   aiModelPopup.style.left = left + 'px';
   aiModelPopup.style.top = top + 'px';
   aiModelPopup.style.visibility = '';
@@ -1679,15 +1517,12 @@ function renderAIModelList() {
   Object.entries(AI_PRESETS).forEach(([id, preset]) => {
     const configured = isAIConfigured(id);
     const isCurrent = aiConfig.current === id;
-
     const item = document.createElement('div');
     item.className = 'ai-model-item' + (isCurrent ? ' is-current' : '');
-
     const nameSpan = document.createElement('span');
     nameSpan.className = 'ai-model-name';
     nameSpan.textContent = getModelLabel(id);
     item.appendChild(nameSpan);
-
     const statusSpan = document.createElement('span');
     if (isCurrent) {
       statusSpan.className = 'ai-model-status is-ok';
@@ -1700,7 +1535,6 @@ function renderAIModelList() {
       statusSpan.textContent = '未配置';
     }
     item.appendChild(statusSpan);
-
     const editBtn = document.createElement('button');
     editBtn.type = 'button';
     editBtn.className = 'ai-model-edit';
@@ -1712,7 +1546,6 @@ function renderAIModelList() {
       openAISettings(id);
     });
     item.appendChild(editBtn);
-
     item.addEventListener('click', () => {
       aiModelPopup.hidden = true;
       if (configured) {
@@ -1724,7 +1557,6 @@ function renderAIModelList() {
         openAISettings(id);
       }
     });
-
     aiModelPopup.appendChild(item);
   });
 }
@@ -1733,7 +1565,6 @@ function openAISettings(id) {
   const preset = AI_PRESETS[id];
   const conf = aiConfig.configs[id];
   editingAIModelId = id;
-  
   if (id === 'custom') {
     aiModalTitle.textContent = '添加自定义模型';
     aiModalDisplayNameWrap.hidden = false;
@@ -1742,13 +1573,11 @@ function openAISettings(id) {
     aiModalTitle.textContent = '配置 ' + preset.label;
     aiModalDisplayNameWrap.hidden = true;
   }
-
   aiModalEndpoint.value = (conf && conf.endpoint) || preset.endpoint || '';
   aiModalModel.value = (conf && conf.model) || preset.model || '';
   aiModalApiKey.value = (conf && conf.apiKey) || '';
   aiModalTools.checked = (conf && typeof conf.tools === 'boolean') ? conf.tools : !!preset.tools;
   aiModalVision.checked = (conf && typeof conf.vision === 'boolean') ? conf.vision : !!preset.vision;
-  
   aiModalDelete.hidden = !conf;
   showModalTestResult('', '');
   updateTestBtnState();
@@ -1764,7 +1593,6 @@ function closeAISettings() {
     modalTestAbort = null;
   }
 }
-
 function showModalTestResult(type, msg) {
   aiModalTestResultRow.className = 'ai-modal__test-result-row';
   if (!msg) {
@@ -1778,33 +1606,26 @@ function showModalTestResult(type, msg) {
   else if (type === 'loading') aiModalTestResultRow.classList.add('is-loading');
   aiModalTestResult.textContent = msg;
 }
-
 function updateTestBtnState() {
   const hasEndpoint = aiModalEndpoint.value.trim().length > 0;
   const hasKey = aiModalApiKey.value.trim().length > 0;
   aiModalTest.disabled = !(hasEndpoint && hasKey);
 }
-
 async function testAIConnection() {
   const endpoint = aiModalEndpoint.value.trim();
   const model = aiModalModel.value.trim();
   const apiKey = aiModalApiKey.value.trim();
-
   if (!endpoint) { showModalTestResult('err', '请填写 API Endpoint'); return; }
   if (!apiKey) { showModalTestResult('err', '请填写 API Key'); return; }
-
   if (modalTestAbort) { try { modalTestAbort.abort(); } catch (_) {} }
   modalTestAbort = new AbortController();
   const abortCtrl = modalTestAbort;
-
   const timeoutId = setTimeout(() => {
     try { abortCtrl.abort(); } catch (_) {}
   }, 15000);
-
   aiModalTest.disabled = true;
   aiModalTest.textContent = '测试中…';
   showModalTestResult('loading', '正在连接…');
-
   try {
     const res = await fetch(endpoint, {
       method: 'POST',
@@ -1820,9 +1641,7 @@ async function testAIConnection() {
       }),
       signal: abortCtrl.signal
     });
-
     clearTimeout(timeoutId);
-
     if (!res.ok) {
       let errText = '';
       try { errText = await res.text(); } catch (_) {}
@@ -1860,7 +1679,6 @@ aiModalSave.addEventListener('click', () => {
   const apiKey = aiModalApiKey.value.trim();
   if (!endpoint) { showToast('请填写 API Endpoint'); return; }
   if (!apiKey) { showToast('请填写 API Key'); return; }
-  
   const conf = {
     endpoint, model, apiKey,
     tools: !!aiModalTools.checked,
@@ -1891,7 +1709,6 @@ aiModalTest.addEventListener('click', testAIConnection);
 aiModalEndpoint.addEventListener('input', updateTestBtnState);
 aiModalApiKey.addEventListener('input', updateTestBtnState);
 
-/* ================= AI 消息渲染 ================= */
 function appendAIMsg(role, text) {
   const div = document.createElement('div');
   div.className = 'ai-msg ai-msg--' + role;
@@ -1903,25 +1720,20 @@ function appendAIMsg(role, text) {
 function appendAIResult(code, explanation) {
   const wrap = document.createElement('div');
   wrap.className = 'ai-msg ai-msg--ai';
-
   if (explanation) {
     const desc = document.createElement('div');
     desc.textContent = explanation;
     desc.style.marginBottom = '6px';
     wrap.appendChild(desc);
   }
-
   const box = document.createElement('div');
   box.className = 'ai-result';
-
   const pre = document.createElement('pre');
   pre.className = 'ai-result__code';
   pre.textContent = code;
   box.appendChild(pre);
-
   const actions = document.createElement('div');
   actions.className = 'ai-result__actions';
-
   const applyBtn = document.createElement('button');
   applyBtn.type = 'button';
   applyBtn.className = 'ai-result__btn ai-result__btn--primary';
@@ -1935,7 +1747,6 @@ function appendAIResult(code, explanation) {
     showToast('已应用到编辑器');
   });
   actions.appendChild(applyBtn);
-
   const copyBtn = document.createElement('button');
   copyBtn.type = 'button';
   copyBtn.className = 'ai-result__btn';
@@ -1949,30 +1760,25 @@ function appendAIResult(code, explanation) {
     }
   });
   actions.appendChild(copyBtn);
-
   box.appendChild(actions);
   wrap.appendChild(box);
   aiMessagesEl.appendChild(wrap);
   aiMessagesEl.scrollTop = aiMessagesEl.scrollHeight;
 }
-
 function clearAIEmptyHint() {
   const empty = aiMessagesEl.querySelector('.ai-empty');
   if (empty) empty.remove();
 }
 
-/* ================= AI 工具 ================= */
 function safeParseJSON(s) {
   try { return JSON.parse(s); } catch (_) { return {}; }
 }
-
 function extractCodeFromText(text) {
   if (!text) return '';
   const fence = text.match(/```(?:js|javascript)?\s*([\s\S]*?)```/i);
   if (fence) return fence[1].trim();
   return '';
 }
-
 function getImageMetaByDataURL(dataURL) {
   return new Promise(resolve => {
     const im = new Image();
@@ -1985,7 +1791,6 @@ function getImageMetaByDataURL(dataURL) {
     im.src = dataURL;
   });
 }
-
 function extractPalette(dataURL, count) {
   return new Promise(resolve => {
     const im = new Image();
@@ -2016,7 +1821,6 @@ function extractPalette(dataURL, count) {
     im.src = dataURL;
   });
 }
-
 async function toolGetImageMeta(args) {
   const names = Array.isArray(args.names) ? args.names : [];
   const targets = names.length
@@ -2029,7 +1833,6 @@ async function toolGetImageMeta(args) {
   }
   return { ok: true, data: result };
 }
-
 async function toolGetImageColors(args) {
   const names = Array.isArray(args.names) ? args.names : [];
   const count = Math.max(1, Math.min(8, Number(args.count) || 5));
@@ -2043,7 +1846,6 @@ async function toolGetImageColors(args) {
   return { ok: true, data: result };
 }
 
-/* ================= AI 发送 ================= */
 function getSystemPrompt(useTools) {
   const base = `你是 p5.js 专家。根据用户描述生成可直接运行的 p5.js 代码。
 
@@ -2057,7 +1859,6 @@ function getSystemPrompt(useTools) {
 3. 其他资源（音频、视频、数据文件）通过 src['名'] 引用，名字见清单（如果有）。
 4. 若用户要求按图片比例建画布：在 setup 里读 img.width/img.height 计算尺寸，绝不硬编码。
 5. 禁止引入外部库，只使用 p5 1.x 语法。`;
-
   if (useTools) {
     return base + `
 
@@ -2075,7 +1876,6 @@ function getSystemPrompt(useTools) {
 function buildImageManifest(useVision, attached) {
   if (uploadedImages.length === 0 && importedAssets.length === 0) return '';
   const lines = ['【可用资源】'];
-  
   if (uploadedImages.length > 0) {
     lines.push('图片：');
     uploadedImages.forEach((img, i) => {
@@ -2088,7 +1888,6 @@ function buildImageManifest(useVision, attached) {
     });
     lines.push(`图片引用方式：imageUrl['名字'] / imageMax['名字'] / imageMin['名字']`);
   }
-
   if (importedAssets.length > 0) {
     lines.push('其他资源：');
     importedAssets.forEach(asset => {
@@ -2096,7 +1895,6 @@ function buildImageManifest(useVision, attached) {
     });
     lines.push(`其他资源引用方式：src['名字']`);
   }
-
   return lines.join('\n');
 }
 
@@ -2126,17 +1924,13 @@ async function runConversation(conf, useTools, useVision) {
   const attached = (useVision && selectedAll.length > 0)
     ? selectedAll.slice(0, IMG_ATTACH_LIMIT)
     : [];
-
   const apiMessages = [{ role: 'system', content: getSystemPrompt(useTools) }];
-
   for (let i = 0; i < aiHistory.length - 1; i++) {
     apiMessages.push({ role: aiHistory[i].role, content: aiHistory[i].content });
   }
-
   const currentUser = aiHistory[aiHistory.length - 1];
   const manifest = buildImageManifest(useVision, attached);
   const enrichedText = (manifest ? manifest + '\n\n' : '') + '用户需求：' + currentUser.content;
-
   let userContent;
   if (attached.length > 0) {
     userContent = [{ type: 'text', text: enrichedText }];
@@ -2147,29 +1941,23 @@ async function runConversation(conf, useTools, useVision) {
     userContent = enrichedText;
   }
   apiMessages.push({ role: 'user', content: userContent });
-
   const MAX_ROUNDS = 6;
   let finalCode = null;
   let finalExplain = '';
-
   for (let round = 0; round < MAX_ROUNDS; round++) {
     const data = await callChatAPI(conf, apiMessages, useTools);
     const msg = data.choices && data.choices[0] && data.choices[0].message;
     if (!msg) throw new Error('响应格式异常');
-
     if (!msg.tool_calls || msg.tool_calls.length === 0) {
       const code = extractCodeFromText(msg.content || '');
       if (code) { finalCode = code; finalExplain = ''; }
       break;
     }
-
     apiMessages.push({ role: 'assistant', content: msg.content || '', tool_calls: msg.tool_calls });
-
     for (const tc of msg.tool_calls) {
       const fn = tc.function || {};
       const args = safeParseJSON(fn.arguments || '{}');
       let result;
-
       if (fn.name === 'write_p5_code') {
         if (args.code) {
           finalCode = args.code;
@@ -2185,13 +1973,10 @@ async function runConversation(conf, useTools, useVision) {
       } else {
         result = { ok: false, message: 'unknown tool: ' + fn.name };
       }
-
       apiMessages.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(result) });
     }
-
     if (finalCode) break;
   }
-
   return { code: finalCode, explanation: finalExplain };
 }
 
@@ -2199,28 +1984,22 @@ async function sendAIMessage() {
   if (aiSending) return;
   const prompt = aiInput.value.trim();
   if (!prompt) return;
-
   const id = aiConfig.current;
   if (!id || !isAIConfigured(id)) { showToast('请先选择并配置模型'); return; }
   const conf = aiConfig.configs[id];
-
   aiSending = true;
   updateSendState();
   aiInput.value = '';
   clearAIEmptyHint();
   appendAIMsg('user', prompt);
   const loadingEl = appendAIMsg('loading', '正在生成…');
-
   aiHistory.push({ role: 'user', content: prompt });
-
   const selectedAll = uploadedImages.filter(i => i.selected);
   let useTools = !!conf.tools;
   let useVision = !!conf.vision && selectedAll.length > 0;
-
   let lastErr = null;
   let finalCode = null;
   let finalExplain = '';
-
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const result = await runConversation(conf, useTools, useVision);
@@ -2234,7 +2013,6 @@ async function sendAIMessage() {
       lastErr = err;
       const msg = String(err && err.message || '');
       const low = msg.toLowerCase();
-
       if (useVision && (low.includes('image') || low.includes('vision') || low.includes('multimodal'))) {
         useVision = false;
         loadingEl.textContent = '模型不支持图片输入，改为纯文本重试…';
@@ -2250,13 +2028,10 @@ async function sendAIMessage() {
       break;
     }
   }
-
   loadingEl.remove();
-
   if (finalCode) {
     aiHistory.push({ role: 'assistant', content: finalExplain || '已生成代码' });
     appendAIResult(finalCode, finalExplain);
-
     const current = editor.getValue().trim();
     const isTemplate = current === buildTemplate().trim() || current === '';
     if (isTemplate) {
@@ -2268,22 +2043,18 @@ async function sendAIMessage() {
     aiHistory.pop();
     appendAIMsg('error', '请求失败：' + (lastErr && lastErr.message || '未知错误'));
   }
-
   aiSending = false;
   updateSendState();
   updateAIImageBar();
 }
 
-/* ================= 事件绑定 ================= */
 btnAI.addEventListener('click', () => {
   if (aiPane.hidden) openAIPanel();
   else closeAIPanel();
 });
-
 btnAIModelPlus.addEventListener('pointerdown', (e) => {
   e.preventDefault();
 });
-
 btnAIModelPlus.addEventListener('click', (e) => {
   e.stopPropagation();
   const willShow = aiModelPopup.hidden;
@@ -2293,7 +2064,6 @@ btnAIModelPlus.addEventListener('click', (e) => {
     positionAIModelPopup();
   }
 });
-
 btnAISend.addEventListener('click', sendAIMessage);
 aiInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey) {
@@ -2315,7 +2085,6 @@ btnFormat.addEventListener('click', () => { closeAllMenus(); formatCode(); });
 btnWrapToggle.addEventListener('click', () => { setWrap(!wrapEnabled); closeAllMenus(); });
 btnAutoPreviewToggle.addEventListener('click', () => { setAutoPreview(!autoPreviewEnabled); closeAllMenus(); });
 btnClearCode.addEventListener('click', () => { closeAllMenus(); clearCode(); });
-
 btnSavePNG.addEventListener('click', () => { closeAllMenus(); capturePNG(); });
 btnRecordMP4.addEventListener('click', () => { closeAllMenus(); handleRecordClick(); });
 btnDiscardRecord.addEventListener('click', (e) => {
@@ -2325,15 +2094,12 @@ btnDiscardRecord.addEventListener('click', (e) => {
   updateRecordButton();
   closeAllMenus();
 });
-
 bgBtns.forEach(btn => {
   btn.addEventListener('click', () => setPreviewBg(btn.dataset.bg));
 });
-
 zoomInBtn.addEventListener('click', () => zoomByButton(1.25));
 zoomOutBtn.addEventListener('click', () => zoomByButton(1 / 1.25));
 zoomResetBtn.addEventListener('click', () => { stageScale = 1; applyStageTransform(); });
-
 btnRun.addEventListener('click', runCode);
 
 document.addEventListener('keydown', (e) => {
@@ -2356,7 +2122,6 @@ window.addEventListener('message', e => {
   const d = e.data;
   if (!d) return;
   if (e.source !== previewEl.contentWindow) return;
-
   if (d.type === 'outside-click') {
     closeAllMenus();
     blurActiveElement();
@@ -2368,7 +2133,6 @@ window.addEventListener('message', e => {
     showToast('代码错误：' + (d.message || '未知') + loc);
     return;
   }
-
   if (d.type === 'record-started') {
     isRecording = true;
     setEditorReadOnly(true);
@@ -2396,7 +2160,6 @@ window.addEventListener('message', e => {
     showToast('录制失败：' + (d.message || '未知错误'));
   }
 });
-
 window.addEventListener('resize', () => { closeAllMenus(); });
 
 async function initImages() {
@@ -2411,7 +2174,6 @@ async function initImages() {
         type: img.type
       };
     }).filter(img => img.name && img.dataURL);
-
     imgSeq = uploadedImages.reduce((max, img) => {
       const m = img.name.match(/^img_(\d+)/);
       return m ? Math.max(max, parseInt(m[1], 10)) : max;
@@ -2434,27 +2196,22 @@ function init() {
   });
   editor.setSize('100%', '100%');
   cmWrapper = editor.getWrapperElement();
-
   ['gesturestart', 'gesturechange', 'gestureend'].forEach(evt => {
     cmWrapper.addEventListener(evt, e => e.preventDefault(), { passive: false });
   });
   cmWrapper.addEventListener('touchmove', e => {
     if (e.touches.length > 1) e.preventDefault();
   }, { passive: false });
-
   try { if (localStorage.getItem(WRAP_KEY) === '1') wrapEnabled = true; } catch (_) {}
   editor.setOption('lineWrapping', wrapEnabled);
   updateWrapLabel();
-
   try {
     const v = localStorage.getItem(AUTO_PREVIEW_KEY);
     autoPreviewEnabled = (v !== '0');
   } catch (_) {}
   updateAutoPreviewLabel();
-
   const savedCode = loadDraft();
   editor.setValue(savedCode != null ? savedCode : buildTemplate());
-
   editor.on('change', () => {
     clearTimeout(inputTimer);
     inputTimer = setTimeout(() => {
@@ -2462,7 +2219,6 @@ function init() {
       schedulePreview();
     }, 500);
   });
-
   try {
     const v = parseFloat(localStorage.getItem(SPLIT_KEY));
     if (isFinite(v) && v > 0.1 && v < 0.9) splitRatio = v;
@@ -2471,16 +2227,13 @@ function init() {
     const bg = localStorage.getItem(BG_KEY);
     if (bg === 'checker' || bg === 'white' || bg === 'dark') previewBg = bg;
   } catch (_) {}
-
   loadAIConfig();
   updateSendState();
-
   applySplit();
   setPreviewBg(previewBg);
   updateRecordButton();
   updatePreview();
   blurEditor();
-
   initImages();
 }
 
