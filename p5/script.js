@@ -156,12 +156,19 @@ let aiSending = false;
 let editingAIModelId = null;
 let modalTestAbort = null;
 
-function showToast(msg) {
+let lastErrorMsg = '';
+let isErrorToast = false;
+
+function showToast(msg, isError) {
   toastEl.textContent = msg;
   toastEl.classList.add('is-show');
+  toastEl.classList.toggle('is-error', !!isError);
   clearTimeout(toastTimer);
   const dur = Math.max(2200, String(msg).length * 80);
-  toastTimer = setTimeout(() => toastEl.classList.remove('is-show'), dur);
+  toastTimer = setTimeout(() => {
+    toastEl.classList.remove('is-show');
+    isErrorToast = false;
+  }, dur);
 }
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 
@@ -348,7 +355,12 @@ async function saveImagesToDB() {
         });
       });
       tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
+      tx.onerror = (e) => {
+        if (e.target.error && e.target.error.name === 'QuotaExceededError') {
+          showToast('本地存储空间已满，请删除部分图片', true);
+        }
+        resolve();
+      };
     });
   } catch (_) {}
 }
@@ -754,61 +766,33 @@ btnImportUrlAsset.addEventListener('click', () => {
 });
 
 function buildRuntimeHTML(userCode, isExport = false) {
+  let imagesObj = {};
+  let assetsObj = {};
+
   if (isExport) {
-    let exportCode = userCode;
     uploadedImages.forEach(img => {
-      const safeName = './' + encodeURIComponent(img.name);
-      const re = new RegExp(`(?:imageUrl|imageMax|imageMin)\\s*\\[\\s*['"]${escapeRegExp(img.name)}['"]\\s*\\]`, 'g');
-      exportCode = exportCode.replace(re, `'${safeName}'`);
+      imagesObj[img.name] = './' + encodeURIComponent(img.name);
     });
     importedAssets.forEach(asset => {
-      const safeName = './' + encodeURIComponent(asset.name);
-      const re = new RegExp(`(?:src|resourceUrl)\\s*\\[\\s*['"]${escapeRegExp(asset.name)}['"]\\s*\\]`, 'g');
-      exportCode = exportCode.replace(re, `'${safeName}'`);
+      assetsObj[asset.name] = asset.sourceType === 'local' ? './' + encodeURIComponent(asset.name) : asset.url;
     });
-    return `<!DOCTYPE html>
-<html>
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>p5.js Sketch</title>
-<style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;touch-action:none;}canvas{display:block;touch-action:none;}</style>
-<script src="${P5_CDN}"><\/script>
-</head>
-<body>
-<script>
-${escapeUserCode(exportCode)}
-<\/script>
-</body>
-</html>`;
+  } else {
+    const imgData = getImageDataJSON();
+    imagesObj = JSON.parse(imgData);
+    importedAssets.forEach(asset => {
+      assetsObj[asset.name] = asset.url;
+    });
   }
 
-  const safeCode = escapeUserCode(userCode);
-  const imageDataJSON = getImageDataJSON();
-  const resJSON = JSON.stringify(importedAssets);
-
-  return `<!DOCTYPE html>
-<html>
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>p5.js Sketch</title>
-<style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:transparent;touch-action:none;}canvas{display:block;touch-action:none;}</style>
-<script src="${P5_CDN}" onerror="try{parent.postMessage({type:'p5-error',message:'p5.js 加载失败，请检查网络'},'*')}catch(_){}"><\/script>
-</head>
-<body>
-<script>
-window.addEventListener('error', function (e) {
-  try { parent.postMessage({ type: 'code-error', message: e.message || '未知错误', lineno: e.lineno || 0, colno: e.colno || 0 }, '*'); } catch (_) {}
-}, true);
-window.addEventListener('unhandledrejection', function (e) {
-  try { parent.postMessage({ type: 'code-error', message: 'Promise: ' + (e.reason && e.reason.message ? e.reason.message : String(e.reason)) }, '*'); } catch (_) {}
-});
+  const injectScript = `
+try {
+  Object.defineProperty(window, 'parent', { get: function() { return window; } });
+  Object.defineProperty(window, 'top', { get: function() { return window; } });
+} catch(_) {}
 
 (function () {
-  var _images = ${imageDataJSON};
-  var _resources = ${resJSON};
-
+  var _images = ${JSON.stringify(imagesObj)};
+  var _resources = ${JSON.stringify(assetsObj)};
   function makeFitObj(prefix) {
     var obj = {};
     Object.keys(_images).forEach(function (k) {
@@ -819,22 +803,16 @@ window.addEventListener('unhandledrejection', function (e) {
     });
     return obj;
   }
-
   window.imageUrl = makeFitObj('');
   window.imageMax = makeFitObj('__p5fit_cover__');
   window.imageMin = makeFitObj('__p5fit_contain__');
   window.UPLOADED_IMAGES = window.imageUrl;
-
-  var resMap = {};
-  _resources.forEach(function(r) { resMap[r.name] = r.url; });
-  window.src = resMap;
+  window.src = _resources;
   window.resourceUrl = window.src;
 
   if (window.__p5fitHooked) return;
   window.__p5fitHooked = true;
-
   var PREFIX_RE = /^__p5fit_(cover|contain)__([\\s\\S]*)$/;
-
   function wrapLoadImage(orig) {
     var fn = function (src) {
       var args = Array.prototype.slice.call(arguments);
@@ -852,38 +830,26 @@ window.addEventListener('unhandledrejection', function (e) {
     fn.__p5fitWrapped = true;
     return fn;
   }
-
   function wrapImage(orig) {
     var fn = function (img) {
       var args = Array.prototype.slice.call(arguments);
       if (!img || !img._fitMode) return orig.apply(this, args);
-
       var dx = 0, dy = 0, dw = 0, dh = 0;
       if (args.length === 1) {
         dw = (typeof this.width === 'number' && this.width > 0) ? this.width : (window.width || 0);
         dh = (typeof this.height === 'number' && this.height > 0) ? this.height : (window.height || 0);
-      } else if (args.length === 5 &&
-                 typeof args[1] === 'number' && typeof args[2] === 'number' &&
-                 typeof args[3] === 'number' && typeof args[4] === 'number') {
+      } else if (args.length === 5 && typeof args[1] === 'number' && typeof args[2] === 'number' && typeof args[3] === 'number' && typeof args[4] === 'number') {
         dx = args[1]; dy = args[2]; dw = args[3]; dh = args[4];
       } else {
         return orig.apply(this, args);
       }
-
       var iw = img.width || 0;
       var ih = img.height || 0;
-      if (dw <= 0 || dh <= 0 || iw <= 0 || ih <= 0) {
-        return orig.apply(this, args);
-      }
-
+      if (dw <= 0 || dh <= 0 || iw <= 0 || ih <= 0) return orig.apply(this, args);
       var s, w, h;
-      if (img._fitMode === 'cover') {
-        s = Math.max(dw / iw, dh / ih);
-      } else if (img._fitMode === 'contain') {
-        s = Math.min(dw / iw, dh / ih);
-      } else {
-        return orig.apply(this, args);
-      }
+      if (img._fitMode === 'cover') s = Math.max(dw / iw, dh / ih);
+      else if (img._fitMode === 'contain') s = Math.min(dw / iw, dh / ih);
+      else return orig.apply(this, args);
       w = iw * s;
       h = ih * s;
       var x = dx + (dw - w) / 2;
@@ -893,7 +859,6 @@ window.addEventListener('unhandledrejection', function (e) {
     fn.__p5fitWrapped = true;
     return fn;
   }
-
   function installHooks() {
     var proto = window.p5 && window.p5.prototype;
     if (proto && typeof proto.loadImage === 'function' && !proto.loadImage.__p5fitWrapped) {
@@ -908,7 +873,6 @@ window.addEventListener('unhandledrejection', function (e) {
     }
     return false;
   }
-
   if (!installHooks()) {
     var tries = 0;
     var timer = setInterval(function () {
@@ -916,16 +880,21 @@ window.addEventListener('unhandledrejection', function (e) {
       if (installHooks() || tries >= 100) clearInterval(timer);
     }, 10);
   }
-})();
-<\/script>
-<script>
-${safeCode}
-<\/script>
-<script>
+})();`;
+
+  const previewExtras = isExport ? '' : `
+window.addEventListener('error', function (e) {
+  try { parent.postMessage({ type: 'code-error', message: e.message || '未知错误', lineno: e.lineno || 0, colno: e.colno || 0 }, '*'); } catch (_) {}
+}, true);
+window.addEventListener('unhandledrejection', function (e) {
+  try { parent.postMessage({ type: 'code-error', message: 'Promise: ' + (e.reason && e.reason.message ? e.reason.message : String(e.reason)) }, '*'); } catch (_) {}
+});
+`;
+
+  const recordScript = isExport ? '' : `
 var _recorder = null;
 var _chunks = [];
 var _recordMime = '';
-
 function _startRecording() {
   var canvas = document.querySelector('canvas');
   if (!canvas) { parent.postMessage({ type: 'record-error', message: '画布尚未就绪' }, '*'); return; }
@@ -952,21 +921,38 @@ function _startRecording() {
   _recorder.start();
   parent.postMessage({ type: 'record-started' }, '*');
 }
-
 function _stopRecording() { if (_recorder && _recorder.state !== 'inactive') { try { _recorder.stop(); } catch (_) {} } }
-
 window.addEventListener('message', function (e) {
   var cmd = e.data && e.data.type;
   try { if (cmd === 'record-start') { _startRecording(); } else if (cmd === 'record-stop') { _stopRecording(); } } catch (_) {}
 });
-
 document.addEventListener('pointerdown', function (e) { try { parent.postMessage({ type: 'outside-click' }, '*'); } catch (_) {} }, { passive: true, capture: true });
-
 ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (evt) {
   document.addEventListener(evt, function (e) { e.preventDefault(); }, { passive: false });
 });
 document.addEventListener('touchmove', function (e) { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
 document.addEventListener('dblclick', function (e) { e.preventDefault(); }, { passive: false });
+`;
+
+  return `<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>p5.js Sketch</title>
+<style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:transparent;touch-action:none;}canvas{display:block;touch-action:none;}</style>
+<script src="${P5_CDN}" onerror="try{parent.postMessage({type:'p5-error',message:'p5.js 加载失败，请检查网络'},'*')}catch(_){}"><\/script>
+</head>
+<body>
+<script>
+${previewExtras}
+${injectScript}
+<\/script>
+<script>
+${escapeUserCode(userCode)}
+<\/script>
+<script>
+${recordScript}
 <\/script>
 </body>
 </html>`;
@@ -1990,10 +1976,14 @@ async function sendAIMessage() {
   aiSending = true;
   updateSendState();
   aiInput.value = '';
+  aiInput.style.height = '32px';
   clearAIEmptyHint();
   appendAIMsg('user', prompt);
   const loadingEl = appendAIMsg('loading', '正在生成…');
   aiHistory.push({ role: 'user', content: prompt });
+  while (aiHistory.length > 10) {
+    aiHistory.shift();
+  }
   const selectedAll = uploadedImages.filter(i => i.selected);
   let useTools = !!conf.tools;
   let useVision = !!conf.vision && selectedAll.length > 0;
@@ -2065,6 +2055,10 @@ btnAIModelPlus.addEventListener('click', (e) => {
   }
 });
 btnAISend.addEventListener('click', sendAIMessage);
+aiInput.addEventListener('input', function() {
+  this.style.height = '32px';
+  this.style.height = Math.min(this.scrollHeight, 120) + 'px';
+});
 aiInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault();
@@ -2118,6 +2112,15 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
+toastEl.addEventListener('click', () => {
+  if (isErrorToast && lastErrorMsg) {
+    openAIPanel();
+    aiInput.value = "我的代码运行报错了，错误信息：" + lastErrorMsg + "\n请帮我修复并输出完整代码。";
+    sendAIMessage();
+    isErrorToast = false;
+  }
+});
+
 window.addEventListener('message', e => {
   const d = e.data;
   if (!d) return;
@@ -2130,7 +2133,16 @@ window.addEventListener('message', e => {
   if (d.type === 'p5-error') { showToast(d.message || 'p5.js 加载失败'); return; }
   if (d.type === 'code-error') {
     const loc = d.lineno ? '（第 ' + d.lineno + ' 行）' : '';
-    showToast('代码错误：' + (d.message || '未知') + loc);
+    lastErrorMsg = '错误：' + (d.message || '未知') + loc;
+    isErrorToast = true;
+    showToast('代码错误：' + (d.message || '未知') + loc + '（点击让 AI 修复）', true);
+    if (d.lineno && editor) {
+      const errLine = d.lineno - 1;
+      editor.addLineClass(errLine, 'background', 'cm-error-line');
+      setTimeout(() => {
+        if (editor) editor.removeLineClass(errLine, 'background', 'cm-error-line');
+      }, 5000);
+    }
     return;
   }
   if (d.type === 'record-started') {
