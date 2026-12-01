@@ -43,7 +43,6 @@
   </section>
 
   <div class="splitter" id="splitter">
-    <!-- 左侧工具栏：菜单、资源导入 -->
     <div class="tool-group tool-group--left">
       <button class="tool-btn menu-btn" id="btnMenuLeft" type="button" title="菜单" aria-label="菜单" aria-haspopup="true" aria-expanded="false">⋯</button>
       
@@ -54,13 +53,11 @@
         </svg>
       </button>
       
-      <!-- 左侧菜单（图片上传） -->
       <div class="menu" id="menuLeft" role="menu" hidden>
         <button class="menu__item" id="btnUploadImage" type="button" role="menuitem">上传图片</button>
         <div class="img-list" id="imgList" hidden></div>
       </div>
       
-      <!-- 资源导入菜单 -->
       <div class="menu" id="menuAssets" role="menu" hidden>
         <button class="menu__item" id="btnImportLocalAsset" type="button" role="menuitem">导入本地文件</button>
         <button class="menu__item" id="btnImportUrlAsset" type="button" role="menuitem">添加网络链接</button>
@@ -71,7 +68,6 @@
     <input type="file" id="imageInput" accept="image/*" multiple hidden>
     <input type="file" id="assetInput" multiple hidden>
 
-    <!-- 中央运行按钮 -->
     <div class="tool-center">
       <div class="splitter-grip" id="splitterGrip" title="拖动调整布局 · 双击恢复默认"></div>
       <button class="tool-btn anim-btn" id="btnRun" type="button" title="运行代码" aria-label="运行代码">
@@ -80,19 +76,15 @@
         </svg>
       </button>
     </div>
-
-    <!-- 右侧工具栏：AI 助手、菜单 -->
     <div class="tool-group tool-group--right">
-      <!-- 单按钮切换 AI/代码编辑 -->
       <button class="tool-btn ai-btn" id="btnAI" type="button" title="AI 助手" aria-label="AI 助手">
-        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
           <path d="M12 3L13.8 9.2L20 11L13.8 12.8L12 19L10.2 12.8L4 11L10.2 9.2L12 3Z" fill="currentColor"/>
         </svg>
       </button>
 
       <button class="tool-btn menu-btn" id="btnMenuRight" type="button" title="菜单" aria-label="菜单" aria-haspopup="true" aria-expanded="false">⋯</button>
       
-      <!-- 右侧菜单（编辑器设置） -->
       <div class="menu" id="menuRight" role="menu" hidden>
         <button class="menu__item" id="btnReset" type="button" role="menuitem">重置</button>
         <button class="menu__item" id="btnFormat" type="button" role="menuitem">格式化代码</button>
@@ -119,7 +111,7 @@
             <button class="ai-plus" id="btnAIModelPlus" type="button" title="选择模型" aria-label="选择模型">+</button>
             <div class="ai-model-popup" id="aiModelPopup" hidden></div>
           </div>
-          <input type="text" class="ai-input" id="aiInput" placeholder="描述你想要的效果…" autocomplete="off">
+          <textarea class="ai-input" id="aiInput" placeholder="描述你想要的效果…" rows="1"></textarea>
           <button class="ai-send" id="btnAISend" type="button" disabled>发送</button>
         </div>
       </div>
@@ -127,14 +119,13 @@
   </section>
 </div>
 
-<!-- AI 模型配置弹窗 -->
 <div class="ai-modal" id="aiModal" hidden>
   <div class="ai-modal__dialog">
     <div class="ai-modal__title" id="aiModalTitle">配置模型</div>
     
     <label class="ai-modal__field" id="aiModalDisplayNameWrap" hidden>
       <span>模型名称</span>
-      <input type="text" id="aiModalDisplayName" placeholder="例如：我的大语言模型" autocomplete="off">
+      <input type="text" id="aiModalDisplayName" placeholder="例如：DeepSeek" autocomplete="off">
     </label>
     <label class="ai-modal__field">
       <span>API Endpoint</span>
