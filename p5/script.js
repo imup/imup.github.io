@@ -785,6 +785,7 @@ function buildRuntimeHTML(userCode, isExport = false) {
   }
 
   const injectScript = `
+var _realParent = window.parent;
 try {
   Object.defineProperty(window, 'parent', { get: function() { return window; } });
   Object.defineProperty(window, 'top', { get: function() { return window; } });
@@ -884,10 +885,10 @@ try {
 
   const previewExtras = isExport ? '' : `
 window.addEventListener('error', function (e) {
-  try { parent.postMessage({ type: 'code-error', message: e.message || '未知错误', lineno: e.lineno || 0, colno: e.colno || 0 }, '*'); } catch (_) {}
+  try { _realParent.postMessage({ type: 'code-error', message: e.message || '未知错误', lineno: e.lineno || 0, colno: e.colno || 0 }, '*'); } catch (_) {}
 }, true);
 window.addEventListener('unhandledrejection', function (e) {
-  try { parent.postMessage({ type: 'code-error', message: 'Promise: ' + (e.reason && e.reason.message ? e.reason.message : String(e.reason)) }, '*'); } catch (_) {}
+  try { _realParent.postMessage({ type: 'code-error', message: 'Promise: ' + (e.reason && e.reason.message ? e.reason.message : String(e.reason)) }, '*'); } catch (_) {}
 });
 `;
 
@@ -897,36 +898,36 @@ var _chunks = [];
 var _recordMime = '';
 function _startRecording() {
   var canvas = document.querySelector('canvas');
-  if (!canvas) { parent.postMessage({ type: 'record-error', message: '画布尚未就绪' }, '*'); return; }
-  if (!canvas.captureStream || typeof MediaRecorder === 'undefined') { parent.postMessage({ type: 'record-error', message: '此浏览器不支持录制' }, '*'); return; }
+  if (!canvas) { _realParent.postMessage({ type: 'record-error', message: '画布尚未就绪' }, '*'); return; }
+  if (!canvas.captureStream || typeof MediaRecorder === 'undefined') { _realParent.postMessage({ type: 'record-error', message: '此浏览器不支持录制' }, '*'); return; }
   var candidates = ['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'];
   var mime = '';
   for (var i = 0; i < candidates.length; i++) { if (MediaRecorder.isTypeSupported(candidates[i])) { mime = candidates[i]; break; } }
-  if (!mime) { parent.postMessage({ type: 'record-error', message: '无可用编码格式' }, '*'); return; }
+  if (!mime) { _realParent.postMessage({ type: 'record-error', message: '无可用编码格式' }, '*'); return; }
   _chunks = [];
   _recordMime = mime;
   var stream;
   try { stream = canvas.captureStream(30); _recorder = new MediaRecorder(stream, { mimeType: mime }); }
-  catch (err) { parent.postMessage({ type: 'record-error', message: '创建录制器失败：' + err.message }, '*'); return; }
+  catch (err) { _realParent.postMessage({ type: 'record-error', message: '创建录制器失败：' + err.message }, '*'); return; }
   _recorder.ondataavailable = function (ev) { if (ev.data && ev.data.size > 0) _chunks.push(ev.data); };
   _recorder.onstop = function () {
     var isMP4 = _recordMime.indexOf('mp4') >= 0;
     var blob = new Blob(_chunks, { type: _recordMime });
     blob.arrayBuffer().then(function (buf) {
-      try { parent.postMessage({ type: 'record-done', buffer: buf, isMP4: isMP4 }, '*', [buf]); }
-      catch (_) { parent.postMessage({ type: 'record-done', buffer: buf, isMP4: isMP4 }, '*'); }
+      try { _realParent.postMessage({ type: 'record-done', buffer: buf, isMP4: isMP4 }, '*', [buf]); }
+      catch (_) { _realParent.postMessage({ type: 'record-done', buffer: buf, isMP4: isMP4 }, '*'); }
     });
     try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (_) {}
   };
   _recorder.start();
-  parent.postMessage({ type: 'record-started' }, '*');
+  _realParent.postMessage({ type: 'record-started' }, '*');
 }
 function _stopRecording() { if (_recorder && _recorder.state !== 'inactive') { try { _recorder.stop(); } catch (_) {} } }
 window.addEventListener('message', function (e) {
   var cmd = e.data && e.data.type;
   try { if (cmd === 'record-start') { _startRecording(); } else if (cmd === 'record-stop') { _stopRecording(); } } catch (_) {}
 });
-document.addEventListener('pointerdown', function (e) { try { parent.postMessage({ type: 'outside-click' }, '*'); } catch (_) {} }, { passive: true, capture: true });
+document.addEventListener('pointerdown', function (e) { try { _realParent.postMessage({ type: 'outside-click' }, '*'); } catch (_) {} }, { passive: true, capture: true });
 ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (evt) {
   document.addEventListener(evt, function (e) { e.preventDefault(); }, { passive: false });
 });
