@@ -2312,34 +2312,8 @@ function init() {
   updatePreview();
   blurEditor();
   initImages();
-// 划词优化按钮逻辑
-editor.on('cursorActivity', () => {
-  const selection = editor.getSelection();
-  if (selection && selection.trim().length > 0 && !editor.somethingSelected() === false) {
-    // 有选区
-    const from = editor.getCursor('from');
-    const coords = editor.cursorCoords(from, 'window');
-    btnSelectionAI.hidden = false;
-    btnSelectionAI.style.left = coords.left + 'px';
-    btnSelectionAI.style.top = coords.top + 'px';
-  } else {
-    btnSelectionAI.hidden = true;
-  }
-});
-editor.on('blur', () => {
-  setTimeout(() => { btnSelectionAI.hidden = true; }, 200);
-});
-btnSelectionAI.addEventListener('mousedown', (e) => {
-  e.preventDefault(); // 阻止选区丢失
-});
-btnSelectionAI.addEventListener('click', () => {
-  if (aiPane.hidden) openAIPanel();
-  const selection = editor.getSelection();
-  if (selection) {
-    sendAIMessage(`请帮我优化这段 p5.js 代码，保持效果不变，提高性能并修复潜在问题：\n\`\`\`js\n${selection}\n\`\`\``);
-  }
-});
 }
+
 init();
 
 })();
