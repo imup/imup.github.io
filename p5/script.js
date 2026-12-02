@@ -58,7 +58,6 @@ const btnAIModelPlus = $('btnAIModelPlus');
 const aiModelPopup = $('aiModelPopup');
 const aiInput = $('aiInput');
 const btnAISend = $('btnAISend');
-const btnSelectionAI = $('btnSelectionAI');
 const aiModal = $('aiModal');
 const aiModalTitle = $('aiModalTitle');
 const aiModalDisplayNameWrap = $('aiModalDisplayNameWrap');
@@ -94,7 +93,6 @@ let imgSeq = 0;
 let _imageJSONCache = { key: '', json: '{}' };
 let importedAssets = [];
 let assetSeq = 0;
-let isSilentPatch = false; // 用于标记划词/错误修复等静默操作
 
 const ICON_AI = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3L13.8 9.2L20 11L13.8 12.8L12 19L10.2 12.8L4 11L10.2 9.2L12 3Z" fill="currentColor"/></svg>`;
 const ICON_CODE = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9.4 16.6L4.8 12l4.6-4.6L8 6l-6 6 6 6 1.4-1.4zm5.2 0l4.6-4.6-4.6-4.6L16 6l6 6-6 6-1.4-1.4z" fill="currentColor"/></svg>`;
@@ -111,7 +109,7 @@ const AI_TOOLS = [
     type: 'function',
     function: {
       name: 'write_p5_code',
-      description: '用新代码完全替换编辑器中的内容。适用于：从零开始写、要求完全重写、代码改动超过 70% 时。',
+      description: '将完整的 p5.js 代码写入编辑器。必须一次性返回完整代码，不得省略。',
       parameters: {
         type: 'object',
         properties: {
@@ -120,34 +118,6 @@ const AI_TOOLS = [
           required_images: { type: 'array', items: { type: 'string' }, description: '代码中引用的图片名，无图片则空数组' }
         },
         required: ['code', 'explanation']
-      }
-    }
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'append_code',
-      description: '在编辑器现有内容末尾追加代码。适用于：用户明确说“追加”“再加一段”“在末尾添加”时。',
-      parameters: {
-        type: 'object',
-        properties: {
-          code: { type: 'string', description: '要追加的 p5.js 代码片段，不要用 markdown 包裹' }
-        },
-        required: ['code']
-      }
-    }
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'replace_selection',
-      description: '替换编辑器当前选中的文本。适用于：用户要求局部修改，或修复错误时（前端会自动选中报错行）。',
-      parameters: {
-        type: 'object',
-        properties: {
-          code: { type: 'string', description: '替换后的 p5.js 代码片段，不要用 markdown 包裹' }
-        },
-        required: ['code']
       }
     }
   },
@@ -185,6 +155,7 @@ let aiHistory = [];
 let aiSending = false;
 let editingAIModelId = null;
 let modalTestAbort = null;
+
 let lastErrorMsg = '';
 let isErrorToast = false;
 
@@ -814,7 +785,6 @@ function buildRuntimeHTML(userCode, isExport = false) {
   }
 
   const injectScript = `
-var _realParent = window.parent;
 try {
   Object.defineProperty(window, 'parent', { get: function() { return window; } });
   Object.defineProperty(window, 'top', { get: function() { return window; } });
@@ -914,10 +884,10 @@ try {
 
   const previewExtras = isExport ? '' : `
 window.addEventListener('error', function (e) {
-  try { _realParent.postMessage({ type: 'code-error', message: e.message || '未知错误', lineno: e.lineno || 0, colno: e.colno || 0 }, '*'); } catch (_) {}
+  try { parent.postMessage({ type: 'code-error', message: e.message || '未知错误', lineno: e.lineno || 0, colno: e.colno || 0 }, '*'); } catch (_) {}
 }, true);
 window.addEventListener('unhandledrejection', function (e) {
-  try { _realParent.postMessage({ type: 'code-error', message: 'Promise: ' + (e.reason && e.reason.message ? e.reason.message : String(e.reason)) }, '*'); } catch (_) {}
+  try { parent.postMessage({ type: 'code-error', message: 'Promise: ' + (e.reason && e.reason.message ? e.reason.message : String(e.reason)) }, '*'); } catch (_) {}
 });
 `;
 
@@ -927,36 +897,36 @@ var _chunks = [];
 var _recordMime = '';
 function _startRecording() {
   var canvas = document.querySelector('canvas');
-  if (!canvas) { _realParent.postMessage({ type: 'record-error', message: '画布尚未就绪' }, '*'); return; }
-  if (!canvas.captureStream || typeof MediaRecorder === 'undefined') { _realParent.postMessage({ type: 'record-error', message: '此浏览器不支持录制' }, '*'); return; }
+  if (!canvas) { parent.postMessage({ type: 'record-error', message: '画布尚未就绪' }, '*'); return; }
+  if (!canvas.captureStream || typeof MediaRecorder === 'undefined') { parent.postMessage({ type: 'record-error', message: '此浏览器不支持录制' }, '*'); return; }
   var candidates = ['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'];
   var mime = '';
   for (var i = 0; i < candidates.length; i++) { if (MediaRecorder.isTypeSupported(candidates[i])) { mime = candidates[i]; break; } }
-  if (!mime) { _realParent.postMessage({ type: 'record-error', message: '无可用编码格式' }, '*'); return; }
+  if (!mime) { parent.postMessage({ type: 'record-error', message: '无可用编码格式' }, '*'); return; }
   _chunks = [];
   _recordMime = mime;
   var stream;
   try { stream = canvas.captureStream(30); _recorder = new MediaRecorder(stream, { mimeType: mime }); }
-  catch (err) { _realParent.postMessage({ type: 'record-error', message: '创建录制器失败：' + err.message }, '*'); return; }
+  catch (err) { parent.postMessage({ type: 'record-error', message: '创建录制器失败：' + err.message }, '*'); return; }
   _recorder.ondataavailable = function (ev) { if (ev.data && ev.data.size > 0) _chunks.push(ev.data); };
   _recorder.onstop = function () {
     var isMP4 = _recordMime.indexOf('mp4') >= 0;
     var blob = new Blob(_chunks, { type: _recordMime });
     blob.arrayBuffer().then(function (buf) {
-      try { _realParent.postMessage({ type: 'record-done', buffer: buf, isMP4: isMP4 }, '*', [buf]); }
-      catch (_) { _realParent.postMessage({ type: 'record-done', buffer: buf, isMP4: isMP4 }, '*'); }
+      try { parent.postMessage({ type: 'record-done', buffer: buf, isMP4: isMP4 }, '*', [buf]); }
+      catch (_) { parent.postMessage({ type: 'record-done', buffer: buf, isMP4: isMP4 }, '*'); }
     });
     try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (_) {}
   };
   _recorder.start();
-  _realParent.postMessage({ type: 'record-started' }, '*');
+  parent.postMessage({ type: 'record-started' }, '*');
 }
 function _stopRecording() { if (_recorder && _recorder.state !== 'inactive') { try { _recorder.stop(); } catch (_) {} } }
 window.addEventListener('message', function (e) {
   var cmd = e.data && e.data.type;
   try { if (cmd === 'record-start') { _startRecording(); } else if (cmd === 'record-stop') { _stopRecording(); } } catch (_) {}
 });
-document.addEventListener('pointerdown', function (e) { try { _realParent.postMessage({ type: 'outside-click' }, '*'); } catch (_) {} }, { passive: true, capture: true });
+document.addEventListener('pointerdown', function (e) { try { parent.postMessage({ type: 'outside-click' }, '*'); } catch (_) {} }, { passive: true, capture: true });
 ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (evt) {
   document.addEventListener(evt, function (e) { e.preventDefault(); }, { passive: false });
 });
@@ -1863,7 +1833,7 @@ async function toolGetImageColors(args) {
 }
 
 function getSystemPrompt(useTools) {
-  const base = `你是 p5.js 专家。根据用户描述生成或修改 p5.js 代码。
+  const base = `你是 p5.js 专家。根据用户描述生成可直接运行的 p5.js 代码。
 
 规则：
 1. 代码必须完整可运行：包含 setup/draw，使用 createCanvas(windowWidth, windowHeight)，windowResized 里 resizeCanvas。
@@ -1875,15 +1845,13 @@ function getSystemPrompt(useTools) {
 3. 其他资源（音频、视频、数据文件）通过 src['名'] 引用，名字见清单（如果有）。
 4. 若用户要求按图片比例建画布：在 setup 里读 img.width/img.height 计算尺寸，绝不硬编码。
 5. 禁止引入外部库，只使用 p5 1.x 语法。`;
-
   if (useTools) {
     return base + `
 
-6. 必须调用工具进行修改，不要直接回复代码文本。根据场景选择合适的工具：
-   - write_p5_code：从零开始写，或进行全量重写、大范围修改时使用。
-   - append_code：用户明确要求"追加""再加一段""在末尾添加"时使用。
-   - replace_selection：前端传入了【选中的代码】或【报错的代码】时，只针对该部分进行替换修复。
-   - get_image_meta / get_image_colors：需要分析图片时调用。
+6. 必须调用工具写入最终代码，不要直接回复代码文本：
+   - write_p5_code(code, explanation, required_images)：写入最终代码，这是最终步骤
+   - get_image_meta(names)：获取图片精确像素尺寸和宽高比，按比例建画布时调用
+   - get_image_colors(names, count)：获取图片主色板，配色时调用
    required_images 只列代码真实引用的图片名。`;
   }
   return base + `
@@ -1962,72 +1930,53 @@ async function runConversation(conf, useTools, useVision) {
   const MAX_ROUNDS = 6;
   let finalCode = null;
   let finalExplain = '';
-
   for (let round = 0; round < MAX_ROUNDS; round++) {
     const data = await callChatAPI(conf, apiMessages, useTools);
     const msg = data.choices && data.choices[0] && data.choices[0].message;
     if (!msg) throw new Error('响应格式异常');
-    
     if (!msg.tool_calls || msg.tool_calls.length === 0) {
       const code = extractCodeFromText(msg.content || '');
       if (code) { finalCode = code; finalExplain = ''; }
       break;
     }
-    
     apiMessages.push({ role: 'assistant', content: msg.content || '', tool_calls: msg.tool_calls });
-    
     for (const tc of msg.tool_calls) {
       const fn = tc.function || {};
       const args = safeParseJSON(fn.arguments || '{}');
       let result;
-      
       if (fn.name === 'write_p5_code') {
-        if (args.code) { finalCode = args.code; finalExplain = args.explanation || ''; }
+        if (args.code) {
+          finalCode = args.code;
+          finalExplain = args.explanation || '';
+        }
         result = { ok: true, message: '代码已接收' };
-      } else if (fn.name === 'append_code') {
-        if (args.code && editor) {
-          editor.replaceRange('\n\n' + args.code, {line: editor.lineCount(), ch: 0});
-          saveDraft();
-          showToast('已追加代码到末尾');
-        }
-        result = { ok: true, message: '追加成功' };
-      } else if (fn.name === 'replace_selection') {
-        if (args.code && editor) {
-          editor.replaceSelection(args.code);
-          saveDraft();
-          showToast('已替换选中代码');
-        }
-        result = { ok: true, message: '替换成功' };
       } else if (fn.name === 'get_image_meta') {
-        try { result = await toolGetImageMeta(args); } catch (e) { result = { ok: false, message: String(e.message || e) }; }
+        try { result = await toolGetImageMeta(args); }
+        catch (e) { result = { ok: false, message: String(e.message || e) }; }
       } else if (fn.name === 'get_image_colors') {
-        try { result = await toolGetImageColors(args); } catch (e) { result = { ok: false, message: String(e.message || e) }; }
+        try { result = await toolGetImageColors(args); }
+        catch (e) { result = { ok: false, message: String(e.message || e) }; }
       } else {
         result = { ok: false, message: 'unknown tool: ' + fn.name };
       }
-      
       apiMessages.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(result) });
     }
-    
     if (finalCode) break;
   }
   return { code: finalCode, explanation: finalExplain };
 }
 
-async function sendAIMessage(customPrompt) {
+async function sendAIMessage() {
   if (aiSending) return;
-  const prompt = customPrompt || aiInput.value.trim();
+  const prompt = aiInput.value.trim();
   if (!prompt) return;
   const id = aiConfig.current;
   if (!id || !isAIConfigured(id)) { showToast('请先选择并配置模型'); return; }
   const conf = aiConfig.configs[id];
-  
   aiSending = true;
   updateSendState();
-  if (!customPrompt) {
-    aiInput.value = '';
-    aiInput.style.height = '32px';
-  }
+  aiInput.value = '';
+  aiInput.style.height = '32px';
   clearAIEmptyHint();
   appendAIMsg('user', prompt);
   const loadingEl = appendAIMsg('loading', '正在生成…');
@@ -2035,14 +1984,12 @@ async function sendAIMessage(customPrompt) {
   while (aiHistory.length > 10) {
     aiHistory.shift();
   }
-  
   const selectedAll = uploadedImages.filter(i => i.selected);
   let useTools = !!conf.tools;
   let useVision = !!conf.vision && selectedAll.length > 0;
   let lastErr = null;
   let finalCode = null;
   let finalExplain = '';
-  
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const result = await runConversation(conf, useTools, useVision);
@@ -2072,7 +2019,6 @@ async function sendAIMessage(customPrompt) {
     }
   }
   loadingEl.remove();
-  
   if (finalCode) {
     aiHistory.push({ role: 'assistant', content: finalExplain || '已生成代码' });
     appendAIResult(finalCode, finalExplain);
@@ -2083,16 +2029,10 @@ async function sendAIMessage(customPrompt) {
       saveDraft();
       updatePreview();
     }
-  } else if (useTools) {
-    // 如果使用了工具（比如 append_code/replace_selection），且没有返回全局覆盖的代码，直接刷新预览
-    updatePreview();
-    appendAIMsg('ai', '已完成局部修改。');
-    aiHistory.push({ role: 'assistant', content: '已完成局部修改。' });
   } else {
     aiHistory.pop();
     appendAIMsg('error', '请求失败：' + (lastErr && lastErr.message || '未知错误'));
   }
-  
   aiSending = false;
   updateSendState();
   updateAIImageBar();
@@ -2114,7 +2054,7 @@ btnAIModelPlus.addEventListener('click', (e) => {
     positionAIModelPopup();
   }
 });
-btnAISend.addEventListener('click', () => sendAIMessage());
+btnAISend.addEventListener('click', sendAIMessage);
 aiInput.addEventListener('input', function() {
   this.style.height = '32px';
   this.style.height = Math.min(this.scrollHeight, 120) + 'px';
@@ -2174,14 +2114,9 @@ document.addEventListener('keydown', (e) => {
 
 toastEl.addEventListener('click', () => {
   if (isErrorToast && lastErrorMsg) {
-    // 提取报错行
-    const match = lastErrorMsg.match(/（第 (\d+) 行）/);
-    if (match && match[1] && editor) {
-      const line = parseInt(match[1]) - 1;
-      editor.setSelection({ line: line, ch: 0 }, { line: line, ch: Infinity });
-    }
-    if (aiPane.hidden) openAIPanel();
-    sendAIMessage("我的代码运行报错了，错误信息：" + lastErrorMsg + "\n请帮我修复当前选中的报错代码，只返回替换后的代码片段。");
+    openAIPanel();
+    aiInput.value = "我的代码运行报错了，错误信息：" + lastErrorMsg + "\n请帮我修复并输出完整代码。";
+    sendAIMessage();
     isErrorToast = false;
   }
 });
