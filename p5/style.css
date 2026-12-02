@@ -483,11 +483,20 @@ body {
   border-radius: 20px;
   min-height: 40px;
 }
-.ai-plus-wrap { position: relative; flex: 0 0 auto; margin-bottom: 2px; }
+
+.ai-plus-wrap { 
+  position: relative; 
+  flex: 0 0 auto; 
+  margin-bottom: 2px;
+  display: flex;
+  align-items: center;
+}
 .ai-plus {
+  flex: 0 0 auto;
+  box-sizing: border-box;
   width: 32px; height: 32px;
-  display: grid; place-items: center;
-  font-family: inherit; font-size: 20px; font-weight: 500; line-height: 1;
+  display: flex; justify-content: center; align-items: center;
+  padding: 0;
   color: var(--text-dim);
   background: transparent;
   border: 0;
@@ -496,6 +505,7 @@ body {
   transition: background .14s, color .14s;
   outline: none; -webkit-tap-highlight-color: transparent;
 }
+.ai-plus svg { display: block; }
 .ai-plus:hover { background: var(--active); color: var(--text); }
 
 .ai-input {
