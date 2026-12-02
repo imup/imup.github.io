@@ -689,27 +689,6 @@ body {
 .toast.is-show { opacity: 1; transform: translate(-50%, 0); }
 .toast.is-error { background: rgba(220,38,38,.94); }
 
-/* AI 划词优化按钮 */
-.ai-selection-btn {
-  position: absolute;
-  z-index: 100;
-  padding: 6px 12px;
-  background: var(--accent);
-  color: #fff;
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  border: 0;
-  border-radius: 16px;
-  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.4);
-  cursor: pointer;
-  transform: translate(-50%, -100%);
-  margin-top: -8px;
-  transition: opacity 0.15s, transform 0.15s;
-}
-.ai-selection-btn:hover { background: var(--accent-hover); }
-.ai-selection-btn[hidden] { display: none; }
-
 @media (max-width: 720px) {
   .splitter { flex-basis: 32px; padding: 0 4px; }
   .tool-btn { min-width: 26px; height: 22px; font-size: 11.5px; padding: 0 6px; }
