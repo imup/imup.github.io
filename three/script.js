@@ -62,7 +62,6 @@ const btnAIModelPlus = $('btnAIModelPlus');
 const aiModelPopup = $('aiModelPopup');
 const aiInput = $('aiInput');
 const btnAISend = $('btnAISend');
-const btnSelectionAI = $('btnSelectionAI');
 const aiModal = $('aiModal');
 const aiModalTitle = $('aiModalTitle');
 const aiModalDisplayNameWrap = $('aiModalDisplayNameWrap');
@@ -1457,7 +1456,7 @@ function getSystemPrompt(useTools) {
 7. 必须调用工具进行修改，不要直接回复代码文本。根据场景选择合适的工具：
    - write_p5_code：从零开始写，或进行全量重写、大范围修改时使用。
    - append_code：用户明确要求"追加""再加一段""在末尾添加"时使用。
-   - replace_selection：前端传入了【选中的代码】或【报错的代码】时，只针对该部分进行替换修复。
+   - replace_selection：用户要求修改特定代码片段、或修复报错时，调用此工具替换编辑器中当前选中的代码。
    - get_image_meta / get_image_colors：需要分析图片时调用。`;
   }
   return base + `
@@ -1653,25 +1652,6 @@ aiInput.addEventListener('input', function () {
 });
 aiInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendAIMessage(); }
-});
-
-// 划词优化
-editor.on('cursorActivity', () => {
-  const selection = editor.getSelection();
-  if (selection && selection.trim().length > 0) {
-    const from = editor.getCursor('from');
-    const coords = editor.cursorCoords(from, 'window');
-    btnSelectionAI.hidden = false;
-    btnSelectionAI.style.left = coords.left + 'px';
-    btnSelectionAI.style.top = coords.top + 'px';
-  } else { btnSelectionAI.hidden = true; }
-});
-editor.on('blur', () => { setTimeout(() => { btnSelectionAI.hidden = true; }, 200); });
-btnSelectionAI.addEventListener('mousedown', (e) => { e.preventDefault(); });
-btnSelectionAI.addEventListener('click', () => {
-  if (aiPane.hidden) openAIPanel();
-  const selection = editor.getSelection();
-  if (selection) sendAIMessage(`请帮我优化这段 Three.js 代码，保持效果不变，提高性能并修复潜在问题：\n\`\`\`js\n${selection}\n\`\`\``);
 });
 
 btnSave.addEventListener('click', () => { closeAllMenus(); saveHTML(); });
