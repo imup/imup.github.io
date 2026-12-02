@@ -46,7 +46,6 @@
     <div class="tool-group tool-group--left">
       <button class="tool-btn menu-btn" id="btnMenuLeft" type="button" title="菜单" aria-label="菜单" aria-haspopup="true" aria-expanded="false">⋯</button>
       
-      <!-- 资源导入按钮 -->
       <button class="tool-btn" id="btnAssetsMenu" type="button" title="导入资源" aria-label="导入资源" aria-haspopup="true" aria-expanded="false">
         <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
           <path d="M9 16h6v-6h4l-7-7-7 7h4v6zm-4 2h14v2H5v-2z" fill="currentColor"/>
@@ -99,6 +98,8 @@
 
   <section class="editor-wrap" id="editorWrap">
     <textarea id="code"></textarea>
+    <!-- AI 划词优化按钮 -->
+    <button class="ai-selection-btn" id="btnSelectionAI" type="button" hidden>✨ AI 优化</button>
 
     <div class="ai-pane" id="aiPane" hidden>
       <div class="ai-messages" id="aiMessagesEl">
@@ -122,10 +123,9 @@
 <div class="ai-modal" id="aiModal" hidden>
   <div class="ai-modal__dialog">
     <div class="ai-modal__title" id="aiModalTitle">配置模型</div>
-    
     <label class="ai-modal__field" id="aiModalDisplayNameWrap" hidden>
       <span>模型名称</span>
-      <input type="text" id="aiModalDisplayName" placeholder="例如：DeepSeek" autocomplete="off">
+      <input type="text" id="aiModalDisplayName" placeholder="例如：我的大语言模型" autocomplete="off">
     </label>
     <label class="ai-modal__field">
       <span>API Endpoint</span>
