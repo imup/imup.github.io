@@ -974,7 +974,13 @@ document.addEventListener('dblclick', function (e) { e.preventDefault(); }, { pa
 </head>
 <body>
 <script>
+${previewExtras}
+<\/script>
+<script>
 ${escapeUserCode(userCode)}
+<\/script>
+<script>
+${recordScript}
 <\/script>
 </body>
 </html>`;
