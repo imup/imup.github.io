@@ -1689,9 +1689,9 @@ async function sendAIMessage(customPrompt) {
         );
       });
       saveDraft();
-      // 修复后立刻重新运行，这次算作手动运行（如果还报错会继续弹窗）
-      setTimeout(() => updatePreview(true), 100); 
-      appendAIMsg('ai', '✅ 代码已修复并重新运行。');
+      // 修复后稍微延迟一下重新运行，避免渲染阻塞
+      setTimeout(() => updatePreview(true), 100);
+      appendAIMsg('ai', '✅ 代码已精准修复并重新运行。');
       pendingError = null; 
     } else {
       // 常规流程：弹卡片或应用到编辑器
