@@ -1,7 +1,7 @@
 (function () {
 'use strict';
 
-// ================= 核心配置（升级至 r138） =================
+// ================= 核心配置 =================
 const THREE_CDN = 'https://cdn.jsdelivr.net/npm/three@0.138.0/build/three.min.js';
 const ORBIT_CDN = 'https://cdn.jsdelivr.net/npm/three@0.138.0/examples/js/controls/OrbitControls.js';
 const GLTF_LOADER_CDN = 'https://cdn.jsdelivr.net/npm/three@0.138.0/examples/js/loaders/GLTFLoader.js';
@@ -676,7 +676,13 @@ try {
 
   const previewExtras = isExport ? '' : `
 window.addEventListener('error', function (e) {
-  try { _realParent.postMessage({ type: 'code-error', message: e.message || '未知错误', lineno: e.lineno || 0, colno: e.colno || 0 }, '*'); } catch (_) {}
+  try { 
+    var msg = e.message || '未知错误';
+    if (msg === 'Script error.' && e.filename) {
+      msg = '跨域脚本错误（可能是资源加载失败或 CDN 报错）：' + e.filename;
+    }
+    _realParent.postMessage({ type: 'code-error', message: msg, lineno: e.lineno || 0, colno: e.colno || 0 }, '*'); 
+  } catch (_) {}
 }, true);
 window.addEventListener('unhandledrejection', function (e) {
   try { _realParent.postMessage({ type: 'code-error', message: 'Promise: ' + (e.reason && e.reason.message ? e.reason.message : String(e.reason)) }, '*'); } catch (_) {}
@@ -1642,10 +1648,10 @@ async function sendAIMessage(customPrompt) {
   while (aiHistory.length > 10) aiHistory.shift();
 
   const selectedAll = uploadedImages.filter(i => i.selected);
-  let useTools = !!conf.tools;
+  const isErrorFix = !!pendingError;
+  let useTools = isErrorFix ? false : !!conf.tools;
   let useVision = !!conf.vision && selectedAll.length > 0;
   let lastErr = null, finalCode = null, finalExplain = '';
-
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const result = await runConversation(conf, useTools, useVision);
@@ -1672,7 +1678,7 @@ async function sendAIMessage(customPrompt) {
   loadingEl.remove();
 
   if (finalCode) {
-    // [NEW] 检查当前是否处于“报错行精准修复”流程
+    // [FIX] 检查当前是否处于“报错行精准修复”流程
     if (pendingError && pendingError.startLine !== undefined) {
       // 强行替换指定的行范围
       editor.operation(() => {
@@ -1683,9 +1689,10 @@ async function sendAIMessage(customPrompt) {
         );
       });
       saveDraft();
-      updatePreview(); // 修复后立刻重新运行
+      // 修复后立刻重新运行，这次算作手动运行（如果还报错会继续弹窗）
+      setTimeout(() => updatePreview(true), 100); 
       appendAIMsg('ai', '✅ 代码已修复并重新运行。');
-      pendingError = null; // 清空状态，防止下次误替换
+      pendingError = null; 
     } else {
       // 常规流程：弹卡片或应用到编辑器
       aiHistory.push({ role: 'assistant', content: finalExplain || '已生成代码' });
