@@ -1,10 +1,13 @@
 (function () {
 'use strict';
 
-// ================= 核心配置 =================
-// 使用 r128（最后一个稳定支持全局 window.THREE 且 OrbitControls 兼容的 UMD 版本）
-const THREE_CDN = 'https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js';
-const ORBIT_CDN = 'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js';
+// ================= 核心配置（升级至 r138） =================
+const THREE_CDN = 'https://cdn.jsdelivr.net/npm/three@0.138.0/build/three.min.js';
+const ORBIT_CDN = 'https://cdn.jsdelivr.net/npm/three@0.138.0/examples/js/controls/OrbitControls.js';
+const GLTF_LOADER_CDN = 'https://cdn.jsdelivr.net/npm/three@0.138.0/examples/js/loaders/GLTFLoader.js';
+const STL_LOADER_CDN  = 'https://cdn.jsdelivr.net/npm/three@0.138.0/examples/js/loaders/STLLoader.js';
+const OBJ_LOADER_CDN  = 'https://cdn.jsdelivr.net/npm/three@0.138.0/examples/js/loaders/OBJLoader.js';
+const FBX_LOADER_CDN  = 'https://cdn.jsdelivr.net/npm/three@0.138.0/examples/js/loaders/FBXLoader.js';
 
 const DRAFT_KEY = 'three-editor.draft.v1';
 const SPLIT_KEY = 'three-editor.split.v1';
@@ -77,7 +80,7 @@ const aiModalTestResult = $('aiModalTestResult');
 const aiModalDelete = $('aiModalDelete');
 const aiModalCancel = $('aiModalCancel');
 const aiModalSave = $('aiModalSave');
-const errorModal = $('errorModal'); // 报错弹窗
+const errorModal = $('errorModal');
 const errorModalText = $('errorModalText');
 const errorModalCancel = $('errorModalCancel');
 const errorModalFix = $('errorModalFix');
@@ -575,6 +578,7 @@ function getAssetType(ext) {
   if (['.mp3', '.wav', '.ogg', '.m4a'].includes(ext)) return 'audio';
   if (['.mp4', '.webm', '.mov'].includes(ext)) return 'video';
   if (['.ttf', '.otf', '.woff', '.woff2'].includes(ext)) return 'font';
+  if (['.glb', '.gltf', '.stl', '.obj', '.fbx'].includes(ext)) return 'model';
   return 'data';
 }
 
@@ -585,7 +589,7 @@ function renderAssetList() {
   header.className = 'asset-list__header';
   header.textContent = '已导入资源（' + importedAssets.length + '）';
   assetList.appendChild(header);
-  const icons = { audio: '🎵', video: '🎬', font: '🔤', data: '📄' };
+  const icons = { audio: '🎵', video: '🎬', font: '🔤', model: '🧊', data: '📄' };
   importedAssets.forEach(asset => {
     const item = document.createElement('div');
     item.className = 'asset-item';
@@ -733,6 +737,10 @@ document.addEventListener('dblclick', function (e) { e.preventDefault(); }, { pa
 </style>
 <script src="${THREE_CDN}" onerror="try{parent.postMessage({type:'three-error',message:'Three.js 核心库加载失败'},'*')}catch(_){}"><\/script>
 <script src="${ORBIT_CDN}" onerror="try{parent.postMessage({type:'three-error',message:'OrbitControls 加载失败'},'*')}catch(_){}"><\/script>
+<script src="${GLTF_LOADER_CDN}" onerror="try{parent.postMessage({type:'three-error',message:'GLTFLoader 加载失败'},'*')}catch(_){}"><\/script>
+<script src="${STL_LOADER_CDN}" onerror="try{parent.postMessage({type:'three-error',message:'STLLoader 加载失败'},'*')}catch(_){}"><\/script>
+<script src="${OBJ_LOADER_CDN}" onerror="try{parent.postMessage({type:'three-error',message:'OBJLoader 加载失败'},'*')}catch(_){}"><\/script>
+<script src="${FBX_LOADER_CDN}" onerror="try{parent.postMessage({type:'three-error',message:'FBXLoader 加载失败'},'*')}catch(_){}"><\/script>
 </head>
 <body>
 <script>
@@ -1484,9 +1492,17 @@ function getSystemPrompt(useTools) {
 1. 代码必须完整可运行。必须包含 scene, camera, renderer, 和 requestAnimationFrame 循环。
 2. 渲染器必须开启 preserveDrawingBuffer: true（用于截图）：new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 3. 图片资源通过全局 textures 对象引用：new THREE.TextureLoader().load(textures['图片名'])。
-   其他资源（音频、视频、数据文件）通过 src['文件名'] 引用。
+   音频、视频等其他资源通过 src['文件名'] 引用。
+   加载 3D 模型时（全局已经引入了对应的 Loader，直接使用即可）：
+   - GLB/GLTF：new THREE.GLTFLoader().load(src['model.glb'], (gltf) => { scene.add(gltf.scene); });
+   - STL：new THREE.STLLoader().load(src['model.stl'], (geometry) => { const mat = new THREE.MeshStandardMaterial({color: 0xffffff}); scene.add(new THREE.Mesh(geometry, mat)); });
+   - OBJ：new THREE.OBJLoader().load(src['model.obj'], (obj) => { 
+        obj.traverse((child) => { if (child.isMesh) child.material = new THREE.MeshStandardMaterial({color: 0xffffff}); });
+        scene.add(obj); 
+     });
+   - FBX：new THREE.FBXLoader().load(src['model.fbx'], (fbx) => { scene.add(fbx); });
 4. 必须添加光照（如 AmbientLight 和 DirectionalLight），否则 3D 物体会显示为纯黑。
-5. 禁止引入外部库，只使用全局的 THREE（r128）。可以使用 THREE.OrbitControls。
+5. 禁止引入外部库，只使用全局的 THREE（r138）。可以使用 THREE.OrbitControls。
 6. 必须包含窗口尺寸自适应逻辑：window.addEventListener('resize', () => { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight); });`;
 
   if (useTools) {
