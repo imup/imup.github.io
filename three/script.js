@@ -77,6 +77,10 @@ const aiModalTestResult = $('aiModalTestResult');
 const aiModalDelete = $('aiModalDelete');
 const aiModalCancel = $('aiModalCancel');
 const aiModalSave = $('aiModalSave');
+const errorModal = $('errorModal'); // 报错弹窗
+const errorModalText = $('errorModalText');
+const errorModalCancel = $('errorModalCancel');
+const errorModalFix = $('errorModalFix');
 const bgBtns = Array.from(document.querySelectorAll('.bg-btn'));
 
 let editor = null;
@@ -96,8 +100,8 @@ let uploadedImages = [];
 let imgSeq = 0;
 let importedAssets = [];
 let assetSeq = 0;
-let lastErrorMsg = '';
-let isErrorToast = false;
+let isManualRun = false;     // 标记是否为手动点击运行
+let pendingError = null;     // 记录待修复的错误信息
 
 const ICON_AI = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3L13.8 9.2L20 11L13.8 12.8L12 19L10.2 12.8L4 11L10.2 9.2L12 3Z" fill="currentColor"/></svg>`;
 const ICON_CODE = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9.4 16.6L4.8 12l4.6-4.6L8 6l-6 6 6 6 1.4-1.4zm5.2 0l4.6-4.6-4.6-4.6L16 6l6 6-6 6-1.4-1.4z" fill="currentColor"/></svg>`;
@@ -113,7 +117,7 @@ const AI_TOOLS = [
   {
     type: 'function',
     function: {
-      name: 'write_p5_code',
+      name: 'write_code',
       description: '用新代码完全替换编辑器中的内容。适用于：从零开始写、要求完全重写、代码改动超过 70% 时。',
       parameters: {
         type: 'object',
@@ -144,7 +148,7 @@ const AI_TOOLS = [
     type: 'function',
     function: {
       name: 'replace_selection',
-      description: '替换编辑器当前选中的文本。适用于：用户要求局部修改，或修复错误时（前端会自动选中报错行）。',
+      description: '替换编辑器当前选中的文本。适用于：用户要求局部修改，或修复错误时。',
       parameters: {
         type: 'object',
         properties: {
@@ -198,7 +202,6 @@ function showToast(msg, isError) {
   const dur = Math.max(2200, String(msg).length * 80);
   toastTimer = setTimeout(() => {
     toastEl.classList.remove('is-show');
-    isErrorToast = false;
   }, dur);
 }
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
@@ -746,7 +749,8 @@ ${recordScript}
 </html>`;
 }
 
-function updatePreview() {
+function updatePreview(manual = false) {
+  isManualRun = manual;
   const code = editor ? editor.getValue() : buildTemplate();
   previewEl.srcdoc = buildRuntimeHTML(code);
 }
@@ -754,13 +758,13 @@ function schedulePreview() {
   if (isRecording) return;
   if (!autoPreviewEnabled) return;
   clearTimeout(renderTimer);
-  renderTimer = setTimeout(updatePreview, 300);
+  renderTimer = setTimeout(() => updatePreview(false), 300);
 }
 function runCode() {
   if (isRecording) { showToast('录制中，无法运行'); return; }
   clearTimeout(inputTimer);
   clearTimeout(renderTimer);
-  updatePreview();
+  updatePreview(true);
   blurEditor();
   btnRun.classList.remove('spinning');
   void btnRun.offsetWidth;
@@ -806,7 +810,7 @@ function setAutoPreview(on) {
   autoPreviewEnabled = !!on;
   updateAutoPreviewLabel();
   try { localStorage.setItem(AUTO_PREVIEW_KEY, autoPreviewEnabled ? '1' : '0'); } catch (_) {}
-  if (autoPreviewEnabled && !isRecording && editor) updatePreview();
+  if (autoPreviewEnabled && !isRecording && editor) updatePreview(false);
 }
 function formatCode() {
   if (typeof js_beautify === 'undefined') { showToast('格式化库未加载，请检查网络'); return; }
@@ -1324,6 +1328,41 @@ aiModalTest.addEventListener('click', testAIConnection);
 aiModalEndpoint.addEventListener('input', updateTestBtnState);
 aiModalApiKey.addEventListener('input', updateTestBtnState);
 
+// ================= 错误弹窗逻辑 =================
+errorModalCancel.addEventListener('click', () => {
+  errorModal.hidden = true;
+  pendingError = null;
+});
+
+errorModalFix.addEventListener('click', () => {
+  errorModal.hidden = true;
+  if (!pendingError) return;
+  
+  // 1. 提取报错行及上下文（上下各 5 行）
+  const startLine = Math.max(0, pendingError.line - 5);
+  const endLine = Math.min(editor.lineCount() - 1, pendingError.line + 5);
+  let contextCode = '';
+  for (let i = startLine; i <= endLine; i++) {
+    contextCode += editor.getLine(i) + '\n';
+  }
+
+  // 2. 准备发给 AI 的内容，要求 AI 直接返回替换后的片段
+  const prompt = `我的代码在第 ${pendingError.line} 行报错了，错误信息是："${pendingError.message}"。
+这是报错行附近的代码片段（从第 ${startLine + 1} 行开始）：
+\`\`\`js
+${contextCode}
+\`\`\`
+请帮我修复这段代码，**只返回修复后的这段代码片段**，不要用 markdown 包裹，也不要返回其他解释。`;
+
+  // 3. 记录此次修复的行范围，供前端强制替换
+  pendingError.startLine = startLine;
+  pendingError.endLine = endLine;
+
+  // 4. 打开 AI 面板并发送
+  if (aiPane.hidden) openAIPanel();
+  sendAIMessage(prompt);
+});
+
 // ================= AI 消息渲染 =================
 function appendAIMsg(role, text) {
   const div = document.createElement('div');
@@ -1376,7 +1415,7 @@ function extractCodeFromText(text) {
   if (!text) return '';
   const fence = text.match(/```(?:js|javascript)?\s*([\s\S]*?)```/i);
   if (fence) return fence[1].trim();
-  return '';
+  return text.trim(); // 报错修复时可能直接返回纯代码
 }
 function getImageMetaByDataURL(dataURL) {
   return new Promise(resolve => {
@@ -1454,7 +1493,7 @@ function getSystemPrompt(useTools) {
     return base + `
 
 7. 必须调用工具进行修改，不要直接回复代码文本。根据场景选择合适的工具：
-   - write_p5_code：从零开始写，或进行全量重写、大范围修改时使用。
+   - write_code：从零开始写，或进行全量重写、大范围修改时使用。
    - append_code：用户明确要求"追加""再加一段""在末尾添加"时使用。
    - replace_selection：用户要求修改特定代码片段、或修复报错时，调用此工具替换编辑器中当前选中的代码。
    - get_image_meta / get_image_colors：需要分析图片时调用。`;
@@ -1539,7 +1578,7 @@ async function runConversation(conf, useTools, useVision) {
       const args = safeParseJSON(fn.arguments || '{}');
       let result;
 
-      if (fn.name === 'write_p5_code') {
+      if (fn.name === 'write_code') {
         if (args.code) { finalCode = args.code; finalExplain = args.explanation || ''; }
         result = { ok: true, message: '代码已接收' };
       } else if (fn.name === 'append_code') {
@@ -1617,12 +1656,30 @@ async function sendAIMessage(customPrompt) {
   loadingEl.remove();
 
   if (finalCode) {
-    aiHistory.push({ role: 'assistant', content: finalExplain || '已生成代码' });
-    appendAIResult(finalCode, finalExplain);
-    const current = editor.getValue().trim();
-    const isTemplate = current === buildTemplate().trim() || current === '';
-    if (isTemplate) { editor.setValue(finalCode); saveDraft(); updatePreview(); }
+    // [NEW] 检查当前是否处于“报错行精准修复”流程
+    if (pendingError && pendingError.startLine !== undefined) {
+      // 强行替换指定的行范围
+      editor.operation(() => {
+        editor.replaceRange(
+          finalCode,
+          { line: pendingError.startLine, ch: 0 },
+          { line: pendingError.endLine, ch: editor.getLine(pendingError.endLine).length }
+        );
+      });
+      saveDraft();
+      updatePreview(); // 修复后立刻重新运行
+      appendAIMsg('ai', '✅ 代码已修复并重新运行。');
+      pendingError = null; // 清空状态，防止下次误替换
+    } else {
+      // 常规流程：弹卡片或应用到编辑器
+      aiHistory.push({ role: 'assistant', content: finalExplain || '已生成代码' });
+      appendAIResult(finalCode, finalExplain);
+      const current = editor.getValue().trim();
+      const isTemplate = current === buildTemplate().trim() || current === '';
+      if (isTemplate) { editor.setValue(finalCode); saveDraft(); updatePreview(); }
+    }
   } else if (useTools) {
+    // 如果使用了工具（比如 append_code/replace_selection），且没有返回全局覆盖的代码，直接刷新预览
     updatePreview();
     appendAIMsg('ai', '已完成局部修改。');
     aiHistory.push({ role: 'assistant', content: '已完成局部修改。' });
@@ -1686,20 +1743,6 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'Escape') { closeAllMenus(); }
 });
 
-// 错误点击修复
-toastEl.addEventListener('click', () => {
-  if (isErrorToast && lastErrorMsg) {
-    const match = lastErrorMsg.match(/（第 (\d+) 行）/);
-    if (match && match[1] && editor) {
-      const line = parseInt(match[1]) - 1;
-      editor.setSelection({ line, ch: 0 }, { line, ch: Infinity });
-    }
-    if (aiPane.hidden) openAIPanel();
-    sendAIMessage("我的代码运行报错了，错误信息：" + lastErrorMsg + "\n请帮我修复当前选中的报错代码，只返回替换后的代码片段。");
-    isErrorToast = false;
-  }
-});
-
 window.addEventListener('message', e => {
   const d = e.data;
   if (!d) return;
@@ -1707,14 +1750,17 @@ window.addEventListener('message', e => {
   if (d.type === 'outside-click') { closeAllMenus(); blurActiveElement(); return; }
   if (d.type === 'three-error') { showToast(d.message || 'Three.js 加载失败'); return; }
   if (d.type === 'code-error') {
-    const loc = d.lineno ? '（第 ' + d.lineno + ' 行）' : '';
-    lastErrorMsg = '错误：' + (d.message || '未知') + loc;
-    isErrorToast = true;
-    showToast('代码错误：' + (d.message || '未知') + loc + '（点击让 AI 修复）', true);
-    if (d.lineno && editor) {
-      const errLine = d.lineno - 1;
-      editor.addLineClass(errLine, 'background', 'cm-error-line');
-      setTimeout(() => { if (editor) editor.removeLineClass(errLine, 'background', 'cm-error-line'); }, 5000);
+    if (isManualRun) {
+      // [NEW] 手动运行时，记录错误并弹窗
+      pendingError = {
+        line: d.lineno || 1,
+        message: d.message || '未知错误'
+      };
+      errorModalText.textContent = `第 ${pendingError.line} 行：${pendingError.message}`;
+      errorModal.hidden = false;
+    } else {
+      // 自动预览报错，静默处理，仅在控制台输出方便调试
+      console.warn('[自动预览错误]', d.message, d.lineno ? '行:' + d.lineno : '');
     }
     return;
   }
