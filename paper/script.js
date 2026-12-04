@@ -1424,7 +1424,7 @@ btnSaveSVG.addEventListener('click', () => {
     const svgString = paper.project.exportSVG({ asString: true });
     const blob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
     const filename = timestampFilename('sketch', 'svg');
-    fallbackDownloadBlob(blob, filename);
+    shareOrDownload(blob, filename, () => {});
   } catch (err) {
     showToast('导出 SVG 失败：' + (err && err.message || '未知错误'));
   }
