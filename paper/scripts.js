@@ -1,0 +1,2101 @@
+(function () {
+'use strict';
+
+// ================= 核心配置（Paper.js 引擎） =================
+const PAPER_CDN = 'https://cdnjs.cloudflare.com/ajax/libs/paper.js/0.12.17/paper-full.min.js';
+
+const DRAFT_KEY = 'paper-editor.draft.v1';
+const SPLIT_KEY = 'paper-editor.split.v1';
+const BG_KEY = 'paper-editor.bg.v1';
+const WRAP_KEY = 'paper-editor.wrap.v1';
+const AUTO_PREVIEW_KEY = 'paper-editor.autopreview.v1';
+const AI_STORE_KEY = 'paper-editor.ai.v1';
+const IMG_DB_NAME = 'paper-editor-images';
+const IMG_DB_STORE = 'images';
+const IMG_DB_VERSION = 1;
+const IMG_ATTACH_LIMIT = 5;
+
+const $ = id => document.getElementById(id);
+const appEl = $('app');
+const previewWrap = $('previewWrap');
+const previewStage = $('previewStage');
+const previewEl = $('preview');
+const splitterEl = $('splitter');
+const splitterGrip = $('splitterGrip');
+const editorWrap = $('editorWrap');
+const toastEl = $('toast');
+const btnSave = $('btnSave');
+const btnSaveSVG = $('btnSaveSVG');
+const btnOpenSVG = $('btnOpenSVG');
+const svgInput = $('svgInput');
+const btnReset = $('btnReset');
+const btnFormat = $('btnFormat');
+const btnWrapToggle = $('btnWrapToggle');
+const btnAutoPreviewToggle = $('btnAutoPreviewToggle');
+const btnClearCode = $('btnClearCode');
+const btnMenuRight = $('btnMenuRight');
+const btnMenuLeft = $('btnMenuLeft');
+const menuLeft = $('menuLeft');
+const btnPreviewMenu = $('btnPreviewMenu');
+const btnSavePNG = $('btnSavePNG');
+const btnRecordMP4 = $('btnRecordMP4');
+const btnDiscardRecord = $('btnDiscardRecord');
+const menuRight = $('menuRight');
+const previewMenu = $('previewMenu');
+const zoomInBtn = $('zoomIn');
+const zoomOutBtn = $('zoomOut');
+const zoomResetBtn = $('zoomReset');
+const btnRun = $('btnRun');
+const btnAI = $('btnAI');
+const btnUploadImage = $('btnUploadImage');
+const imageInput = $('imageInput');
+const imgList = $('imgList');
+const btnAssetsMenu = $('btnAssetsMenu');
+const menuAssets = $('menuAssets');
+const btnImportLocalAsset = $('btnImportLocalAsset');
+const btnImportUrlAsset = $('btnImportUrlAsset');
+const assetList = $('assetList');
+const assetInput = $('assetInput');
+const aiPane = $('aiPane');
+const aiMessagesEl = $('aiMessagesEl');
+const aiImageBar = $('aiImageBar');
+const btnAIModelPlus = $('btnAIModelPlus');
+const aiModelPopup = $('aiModelPopup');
+const aiInput = $('aiInput');
+const btnAISend = $('btnAISend');
+const aiModal = $('aiModal');
+const aiModalTitle = $('aiModalTitle');
+const aiModalDisplayNameWrap = $('aiModalDisplayNameWrap');
+const aiModalDisplayName = $('aiModalDisplayName');
+const aiModalEndpoint = $('aiModalEndpoint');
+const aiModalModel = $('aiModalModel');
+const aiModalApiKey = $('aiModalApiKey');
+const aiModalTools = $('aiModalTools');
+const aiModalVision = $('aiModalVision');
+const aiModalTest = $('aiModalTest');
+const aiModalTestResultRow = $('aiModalTestResultRow');
+const aiModalTestResult = $('aiModalTestResult');
+const aiModalDelete = $('aiModalDelete');
+const aiModalCancel = $('aiModalCancel');
+const aiModalSave = $('aiModalSave');
+const errorModal = $('errorModal');
+const errorModalText = $('errorModalText');
+const errorModalCancel = $('errorModalCancel');
+const errorModalFix = $('errorModalFix');
+const exportImageModal = $('exportImageModal');
+const exportFormat = $('exportFormat');
+const exportScale = $('exportScale');
+const exportCustomSizeWrap = $('exportCustomSizeWrap');
+const exportWidth = $('exportWidth');
+const exportHeight = $('exportHeight');
+const exportBg = $('exportBg');
+const exportCustomBgWrap = $('exportCustomBgWrap');
+const exportBgColor = $('exportBgColor');
+const exportCancel = $('exportCancel');
+const exportConfirm = $('exportConfirm');
+const bgBtns = Array.from(document.querySelectorAll('.bg-btn'));
+
+let editor = null;
+let cmWrapper = null;
+let renderTimer = null;
+let inputTimer = 0;
+let toastTimer = null;
+
+let stageScale = 1;
+let stagePanX = 0;
+let stagePanY = 0;
+
+let splitRatio = 0.8;
+let lastEditorVisible = true;
+let previewBg = 'checker';
+let wrapEnabled = false;
+let autoPreviewEnabled = true;
+
+let isRecording = false;
+let pendingRecord = null;
+
+let uploadedImages = [];
+let imgSeq = 0;
+let importedAssets = [];
+let assetSeq = 0;
+let _imageJSONCache = { key: '', json: '{}' };
+
+let isManualRun = false;
+let pendingError = null;
+
+const ICON_AI = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3L13.8 9.2L20 11L13.8 12.8L12 19L10.2 12.8L4 11L10.2 9.2L12 3Z" fill="currentColor"/></svg>`;
+const ICON_CODE = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9.4 16.6L4.8 12l4.6-4.6L8 6l-6 6 6 6 1.4-1.4zm5.2 0l4.6-4.6-4.6-4.6L16 6l6 6-6 6-1.4-1.4z" fill="currentColor"/></svg>`;
+
+const AI_PRESETS = {
+  deepseek: { label: 'DeepSeek', endpoint: 'https://api.deepseek.com/v1/chat/completions', model: 'deepseek-chat', tools: true, vision: false },
+  openai:   { label: 'ChatGPT',  endpoint: 'https://api.openai.com/v1/chat/completions',     model: 'gpt-4o-mini',   tools: true, vision: true },
+  gemini:   { label: 'Gemini',   endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', model: 'gemini-2.5-flash', tools: true, vision: true },
+  custom:   { label: '自定义',   endpoint: '', model: '', tools: false, vision: false }
+};
+
+const AI_TOOLS = [
+  {
+    type: 'function',
+    function: {
+      name: 'write_code',
+      description: '用新代码完全替换编辑器中的内容。适用于：从零开始写、要求完全重写、代码改动超过 70% 时。',
+      parameters: {
+        type: 'object',
+        properties: {
+          code: { type: 'string', description: '完整 Paper.js 代码，不要用 markdown 包裹' },
+          explanation: { type: 'string', description: '一两句话说明实现效果' },
+          required_images: { type: 'array', items: { type: 'string' }, description: '代码中引用的图片名，无图片则空数组' }
+        },
+        required: ['code', 'explanation']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'append_code',
+      description: '在编辑器现有内容末尾追加代码。适用于：用户明确说“追加”“再加一段”“在末尾添加”时。',
+      parameters: {
+        type: 'object',
+        properties: {
+          code: { type: 'string', description: '要追加的 Paper.js 代码片段，不要用 markdown 包裹' }
+        },
+        required: ['code']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'replace_selection',
+      description: '替换编辑器当前选中的文本。适用于：用户要求局部修改，或修复错误时。',
+      parameters: {
+        type: 'object',
+        properties: {
+          code: { type: 'string', description: '替换后的 Paper.js 代码片段，不要用 markdown 包裹' }
+        },
+        required: ['code']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_image_meta',
+      description: '获取已上传图片的精确像素尺寸和宽高比。需要按图片比例创建矢量图形时调用。',
+      parameters: {
+        type: 'object',
+        properties: {
+          names: { type: 'array', items: { type: 'string' }, description: '图片名列表；空数组表示所有已附件图片' }
+        }
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_image_colors',
+      description: '提取图片的主色调色板。需要根据图片配色生成矢量图形时调用。',
+      parameters: {
+        type: 'object',
+        properties: {
+          names: { type: 'array', items: { type: 'string' }, description: '图片名列表；空数组表示所有已附件图片' },
+          count: { type: 'integer', description: '色板颜色数量，默认 5，最多 8' }
+        }
+      }
+    }
+  }
+];
+
+let aiConfig = { configs: {}, current: null };
+let aiHistory = [];
+let aiSending = false;
+let editingAIModelId = null;
+let modalTestAbort = null;
+
+// ================= 工具函数 =================
+function showToast(msg, isError) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('is-show');
+  toastEl.classList.toggle('is-error', !!isError);
+  clearTimeout(toastTimer);
+  const dur = Math.max(2200, String(msg).length * 80);
+  toastTimer = setTimeout(() => {
+    toastEl.classList.remove('is-show');
+  }, dur);
+}
+const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+
+function blurEditor() {
+  if (!editor) return;
+  try {
+    const input = editor.getInputField();
+    if (input && document.activeElement === input) input.blur();
+  } catch (_) {}
+}
+function blurActiveElement() {
+  const ae = document.activeElement;
+  if (ae && ae !== document.body) {
+    try { ae.blur(); } catch (_) {}
+  }
+  blurEditor();
+}
+function timestampFilename(prefix, ext) {
+  const d = new Date();
+  const p = n => String(n).padStart(2, '0');
+  return `${prefix}_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.${ext}`;
+}
+function escapeRegExp(s) {
+  return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+function escapeUserCode(code) {
+  return String(code).replace(/<\/script/gi, '<\\/script');
+}
+
+// ================= Paper.js 代码模板 =================
+function buildTemplate() {
+  return `// Paper.js 场景已自动初始化（无需写 paper.setup 或 createCanvas）
+// 可直接使用全局的 paper 对象
+
+// 创建一个随窗口尺寸居中的圆
+const circle = new paper.Path.Circle({
+  center: paper.view.center,
+  radius: 50,
+  fillColor: '#2563eb'
+});
+
+// 动画循环（Paper.js 内置帧事件）
+paper.view.onFrame = function(event) {
+  // 缓慢旋转
+  circle.rotate(1);
+};
+`;
+}
+
+// ================= 图片与资源管理 =================
+function sanitizeImageName(originalName, existingNames) {
+  const dotIdx = originalName.lastIndexOf('.');
+  const rawExt = dotIdx >= 0 ? originalName.slice(dotIdx).toLowerCase() : '';
+  const allowedExt = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp'];
+  const ext = allowedExt.includes(rawExt) ? rawExt : '.png';
+  const base = originalName.slice(0, dotIdx >= 0 ? dotIdx : originalName.length);
+  if (/^[A-Za-z0-9_-]+$/.test(base)) {
+    let name = base + ext;
+    let i = 1;
+    while (existingNames.has(name)) { name = base + '(' + i + ')' + ext; i++; }
+    return name;
+  }
+  let candidate;
+  do { imgSeq++; candidate = 'img_' + imgSeq + ext; } while (existingNames.has(candidate));
+  return candidate;
+}
+function sanitizeAssetName(originalName, existingNames) {
+  const dotIdx = originalName.lastIndexOf('.');
+  const ext = dotIdx >= 0 ? originalName.slice(dotIdx).toLowerCase() : '';
+  const base = originalName.slice(0, dotIdx >= 0 ? dotIdx : originalName.length);
+  if (/^[A-Za-z0-9_-]+$/.test(base) && base.length > 0) {
+    let name = base + ext;
+    let i = 1;
+    while (existingNames.has(name)) { name = base + '(' + i + ')' + ext; i++; }
+    return name;
+  }
+  let candidate;
+  do { assetSeq++; candidate = 'res_' + assetSeq + ext; } while (existingNames.has(candidate));
+  return candidate;
+}
+function compressImage(file) {
+  return new Promise((resolve, reject) => {
+    if (!file.type || !file.type.startsWith('image/')) { reject(new Error('不是图片文件')); return; }
+    if (file.size > 20 * 1024 * 1024) { reject(new Error('超过 20MB')); return; }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('读取失败'));
+    reader.onload = () => {
+      const originalDataURL = reader.result;
+      const imgEl = new Image();
+      imgEl.onerror = () => reject(new Error('图片解码失败'));
+      imgEl.onload = () => {
+        try {
+          const MAX = 2048;
+          const iw = imgEl.naturalWidth;
+          const ih = imgEl.naturalHeight;
+          const maxSide = Math.max(iw, ih);
+          if (file.type === 'image/gif' || maxSide <= MAX) {
+            resolve({ dataURL: originalDataURL, type: file.type }); return;
+          }
+          const scale = MAX / maxSide;
+          const w = Math.round(iw * scale);
+          const h = Math.round(ih * scale);
+          const canvas = document.createElement('canvas');
+          canvas.width = w; canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(imgEl, 0, 0, w, h);
+          let dataURL, type;
+          if (file.type === 'image/png') { type = 'image/png'; dataURL = canvas.toDataURL('image/png'); }
+          else { type = 'image/jpeg'; dataURL = canvas.toDataURL('image/jpeg', 0.85); }
+          resolve({ dataURL, type });
+        } catch (e) { reject(e); }
+      };
+      imgEl.src = originalDataURL;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+let dbPromise = null;
+function openImageDB() {
+  if (dbPromise) return dbPromise;
+  dbPromise = new Promise((resolve, reject) => {
+    if (!window.indexedDB) { reject(new Error('无 IndexedDB')); return; }
+    const req = indexedDB.open(IMG_DB_NAME, IMG_DB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(IMG_DB_STORE)) db.createObjectStore(IMG_DB_STORE, { keyPath: 'name' });
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  return dbPromise;
+}
+async function loadImagesFromDB() {
+  try {
+    const db = await openImageDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(IMG_DB_STORE, 'readonly');
+      const req = tx.objectStore(IMG_DB_STORE).getAll();
+      req.onsuccess = () => resolve(req.result || []);
+      req.onerror = () => reject(req.error);
+    });
+  } catch (_) { return []; }
+}
+async function saveImagesToDB() {
+  try {
+    const db = await openImageDB();
+    return new Promise((resolve) => {
+      const tx = db.transaction(IMG_DB_STORE, 'readwrite');
+      const store = tx.objectStore(IMG_DB_STORE);
+      store.clear();
+      uploadedImages.forEach(img => {
+        store.put({ name: img.name, dataURL: img.dataURL, selected: img.selected, type: img.type });
+      });
+      tx.oncomplete = () => resolve();
+      tx.onerror = (e) => {
+        if (e.target.error && e.target.error.name === 'QuotaExceededError') showToast('本地存储空间已满，请删除部分图片', true);
+        resolve();
+      };
+    });
+  } catch (_) {}
+}
+
+function renderImageList() {
+  if (uploadedImages.length === 0) { imgList.hidden = true; imgList.innerHTML = ''; return; }
+  imgList.hidden = false; imgList.innerHTML = '';
+  const selectedCount = uploadedImages.filter(i => i.selected).length;
+  const header = document.createElement('div');
+  header.className = 'img-list__header';
+  header.textContent = '图片（' + selectedCount + '/' + uploadedImages.length + ' 已选）';
+  imgList.appendChild(header);
+  uploadedImages.forEach(img => {
+    const item = document.createElement('div');
+    item.className = 'img-item' + (img.selected ? ' is-selected' : '');
+    const check = document.createElement('span');
+    check.className = 'img-item__check';
+    check.textContent = img.selected ? '✓' : '□';
+    item.appendChild(check);
+    const name = document.createElement('span');
+    name.className = 'img-item__name';
+    name.textContent = img.name;
+    name.title = img.name + '（长按改名）';
+    item.appendChild(name);
+    const del = document.createElement('button');
+    del.type = 'button'; del.className = 'img-item__del'; del.textContent = '×'; del.title = '删除';
+    del.addEventListener('click', (e) => { e.stopPropagation(); deleteImage(img.name); });
+    item.appendChild(del);
+    item.addEventListener('click', (e) => {
+      if (e.target === del || del.contains(e.target)) return;
+      if (e.target === name || name.contains(e.target)) { if (name.dataset.renaming === '1') return; }
+      toggleImage(img.name);
+    });
+    attachRenameHandlers(item, name, img);
+    imgList.appendChild(item);
+  });
+}
+
+function attachRenameHandlers(item, nameEl, img) {
+  let lpTimer = null, lpTriggered = false, pendingFocusInput = null;
+  const startRename = () => {
+    if (nameEl.querySelector('input')) return;
+    nameEl.dataset.renaming = '1';
+    const currentName = img.name;
+    const input = document.createElement('input');
+    input.type = 'text'; input.className = 'img-item__rename'; input.value = currentName;
+    nameEl.textContent = ''; nameEl.appendChild(input); pendingFocusInput = input;
+    let finished = false;
+    const finish = (save) => {
+      if (finished) return; finished = true; nameEl.dataset.renaming = ''; pendingFocusInput = null;
+      if (!save) { renderImageList(); return; }
+      const raw = input.value;
+      const newName = sanitizeRename(raw, currentName);
+      if (newName && newName !== currentName) doRenameImage(currentName, newName); else renderImageList();
+    };
+    input.addEventListener('blur', () => finish(true));
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); input.blur(); }
+      else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+    });
+    input.addEventListener('pointerdown', (e) => e.stopPropagation());
+    input.addEventListener('click', (e) => e.stopPropagation());
+  };
+  nameEl.addEventListener('pointerdown', (e) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    lpTriggered = false;
+    lpTimer = setTimeout(() => { lpTimer = null; lpTriggered = true; startRename(); }, 500);
+  });
+  const cancelLP = () => { if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; } };
+  nameEl.addEventListener('pointerup', () => {
+    cancelLP();
+    if (pendingFocusInput) {
+      const inp = pendingFocusInput; pendingFocusInput = null;
+      try { inp.focus(); inp.select(); } catch (_) {}
+    }
+  });
+  nameEl.addEventListener('pointercancel', () => { cancelLP(); pendingFocusInput = null; });
+  nameEl.addEventListener('pointerleave', cancelLP);
+  nameEl.addEventListener('click', (e) => { if (lpTriggered) { e.stopPropagation(); e.preventDefault(); lpTriggered = false; } }, true);
+  nameEl.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+
+function sanitizeRename(raw, currentName) {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return currentName;
+  const curDot = currentName.lastIndexOf('.');
+  const curExt = curDot >= 0 ? currentName.slice(curDot).toLowerCase() : '.png';
+  const dotIdx = trimmed.lastIndexOf('.');
+  const rawExt = dotIdx >= 0 ? trimmed.slice(dotIdx).toLowerCase() : '';
+  const allowedExt = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp'];
+  const ext = allowedExt.includes(rawExt) ? rawExt : curExt;
+  const base = trimmed.slice(0, dotIdx >= 0 ? dotIdx : trimmed.length);
+  const safeBase = base.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60);
+  if (!safeBase) { imgSeq++; return 'img_' + imgSeq + ext; }
+  let candidate = safeBase + ext;
+  const existing = new Set(uploadedImages.filter(i => i.name !== currentName).map(i => i.name));
+  if (existing.has(candidate)) {
+    let i = 1;
+    while (existing.has(safeBase + '(' + i + ')' + ext)) i++;
+    candidate = safeBase + '(' + i + ')' + ext;
+  }
+  return candidate;
+}
+
+async function doRenameImage(oldName, newName) {
+  const img = uploadedImages.find(i => i.name === oldName);
+  if (!img) return;
+  img.name = newName;
+  try {
+    const db = await openImageDB();
+    await new Promise((resolve) => {
+      const tx = db.transaction(IMG_DB_STORE, 'readwrite');
+      const store = tx.objectStore(IMG_DB_STORE);
+      store.delete(oldName);
+      store.put({ name: newName, dataURL: img.dataURL, selected: img.selected, type: img.type });
+      tx.oncomplete = () => resolve(); tx.onerror = () => resolve();
+    });
+  } catch (_) {}
+  const code = editor.getValue();
+  const o = escapeRegExp(oldName);
+  const bracketRe = new RegExp(`textures\\s*\\[\\s*(['"])${o}\\1\\s*\\]`, 'g');
+  let totalRefs = 0;
+  const m1 = code.match(bracketRe);
+  if (m1) totalRefs += m1.length;
+  if (totalRefs > 0) {
+    if (confirm(`代码中有 ${totalRefs} 处引用了「${oldName}」，是否替换为「${newName}」？`)) {
+      let newCode = code;
+      newCode = newCode.replace(bracketRe, `textures['${newName}']`);
+      editor.setValue(newCode); saveDraft();
+    }
+  }
+  renderImageList(); schedulePreview(); updateAIImageBar();
+}
+
+function toggleImage(name) {
+  const img = uploadedImages.find(i => i.name === name);
+  if (!img) return;
+  img.selected = !img.selected;
+  renderImageList(); saveImagesToDB(); schedulePreview(); updateAIImageBar();
+}
+function deleteImage(name) {
+  if (!confirm('删除图片「' + name + '」？')) return;
+  const idx = uploadedImages.findIndex(i => i.name === name);
+  if (idx < 0) return;
+  uploadedImages.splice(idx, 1);
+  renderImageList(); saveImagesToDB(); schedulePreview(); updateAIImageBar();
+}
+
+btnUploadImage.addEventListener('click', () => { imageInput.value = ''; imageInput.click(); });
+imageInput.addEventListener('change', async (e) => {
+  const files = Array.from(e.target.files || []);
+  if (files.length === 0) return;
+  btnUploadImage.disabled = true; btnUploadImage.classList.add('is-loading');
+  const originalText = btnUploadImage.textContent;
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i];
+    btnUploadImage.textContent = '压缩中 ' + (i + 1) + '/' + files.length;
+    try {
+      const result = await compressImage(file);
+      const existingNames = new Set(uploadedImages.map(i => i.name));
+      const safeName = sanitizeImageName(file.name, existingNames);
+      uploadedImages.push({ name: safeName, dataURL: result.dataURL, selected: true, type: result.type });
+    } catch (err) { showToast('「' + file.name + '」上传失败：' + err.message); }
+  }
+  btnUploadImage.textContent = originalText; btnUploadImage.classList.remove('is-loading');
+  btnUploadImage.disabled = false; imageInput.value = '';
+  renderImageList(); saveImagesToDB(); schedulePreview(); updateAIImageBar();
+});
+
+function getAssetType(ext) {
+  ext = ext.toLowerCase();
+  if (['.mp3', '.wav', '.ogg', '.m4a'].includes(ext)) return 'audio';
+  if (['.mp4', '.webm', '.mov'].includes(ext)) return 'video';
+  if (['.ttf', '.otf', '.woff', '.woff2'].includes(ext)) return 'font';
+  if (ext === '.svg') return 'svg';
+  return 'data';
+}
+
+function renderAssetList() {
+  if (importedAssets.length === 0) { assetList.hidden = true; assetList.innerHTML = ''; return; }
+  assetList.hidden = false; assetList.innerHTML = '';
+  const header = document.createElement('div');
+  header.className = 'asset-list__header';
+  header.textContent = '已导入资源（' + importedAssets.length + '）';
+  assetList.appendChild(header);
+  const icons = { audio: '🎵', video: '🎬', font: '🔤', svg: '🖼️', data: '📄' };
+  importedAssets.forEach(asset => {
+    const item = document.createElement('div');
+    item.className = 'asset-item';
+    const icon = document.createElement('span');
+    icon.className = 'asset-item__icon';
+    icon.textContent = icons[asset.type] || '📄';
+    item.appendChild(icon);
+    const name = document.createElement('span');
+    name.className = 'asset-item__name';
+    name.textContent = asset.name;
+    name.title = asset.name + (asset.sourceType === 'local' ? ' (本地临时文件)' : ' (网络链接)');
+    item.appendChild(name);
+    const del = document.createElement('button');
+    del.type = 'button'; del.className = 'asset-item__del'; del.textContent = '×'; del.title = '移除资源';
+    del.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (asset.sourceType === 'local' && asset.url.startsWith('blob:')) URL.revokeObjectURL(asset.url);
+      importedAssets = importedAssets.filter(a => a.name !== asset.name);
+      renderAssetList(); schedulePreview();
+    });
+    item.appendChild(del);
+    assetList.appendChild(item);
+  });
+}
+
+btnAssetsMenu.addEventListener('click', e => {
+  e.stopPropagation();
+  if (menuAssets.hidden) { renderAssetList(); openMenu(menuAssets, btnAssetsMenu); }
+  else closeAllMenus();
+});
+btnImportLocalAsset.addEventListener('click', () => { closeAllMenus(); assetInput.value = ''; assetInput.click(); });
+assetInput.addEventListener('change', (e) => {
+  const files = Array.from(e.target.files || []);
+  if (files.length === 0) return;
+  const existingNames = new Set([...uploadedImages.map(i => i.name), ...importedAssets.map(a => a.name)]);
+  for (const file of files) {
+    if (file.size > 100 * 1024 * 1024) { showToast('「' + file.name + '」超过 100MB 限制'); continue; }
+    const safeName = sanitizeAssetName(file.name, existingNames);
+    existingNames.add(safeName);
+    const ext = safeName.slice(safeName.lastIndexOf('.'));
+    importedAssets.push({ name: safeName, type: getAssetType(ext), sourceType: 'local', url: URL.createObjectURL(file) });
+  }
+  renderAssetList(); schedulePreview();
+});
+btnImportUrlAsset.addEventListener('click', () => {
+  closeAllMenus();
+  const url = prompt('请输入资源的网络直链（如 https://example.com/bg.svg）：');
+  if (!url) return;
+  try {
+    const u = new URL(url);
+    let filename = u.pathname.split('/').pop() || 'remote_file';
+    if (!filename.includes('.')) filename += '.file';
+    const existingNames = new Set([...uploadedImages.map(i => i.name), ...importedAssets.map(a => a.name)]);
+    const safeName = sanitizeAssetName(filename, existingNames);
+    const ext = safeName.slice(safeName.lastIndexOf('.'));
+    importedAssets.push({ name: safeName, type: getAssetType(ext), sourceType: 'url', url });
+    renderAssetList(); schedulePreview();
+  } catch (_) { showToast('URL 格式无效'); }
+});
+
+// ================= 运行时 HTML 构建（Paper.js 版） =================
+function buildRuntimeHTML(userCode, isExport = false) {
+  let imagesMap = {};
+  let assetsMap = {};
+  if (isExport) {
+    uploadedImages.forEach(img => { imagesMap[img.name] = './' + encodeURIComponent(img.name); });
+    importedAssets.forEach(asset => { assetsMap[asset.name] = asset.sourceType === 'local' ? './' + encodeURIComponent(asset.name) : asset.url; });
+  } else {
+    uploadedImages.forEach(img => { imagesMap[img.name] = img.dataURL; });
+    importedAssets.forEach(asset => { assetsMap[asset.name] = asset.url; });
+  }
+
+  const injectScript = `
+window.textures = ${JSON.stringify(imagesMap)};
+window.src = ${JSON.stringify(assetsMap)};
+var _realParent = window.parent;
+try {
+  Object.defineProperty(window, 'parent', { get: function() { return window; } });
+  Object.defineProperty(window, 'top', { get: function() { return window; } });
+} catch(_) {}
+
+// 自动初始化 Paper.js 环境
+window.addEventListener('load', function() {
+  var canvas = document.getElementById('myCanvas');
+  paper.setup(canvas);
+  
+  // 固定初始大小，不再随 iframe 大小实时重绘（交由外层 transform 处理）
+  paper.view.viewSize = new paper.Size(window.innerWidth, window.innerHeight);
+});
+`;
+
+  const previewExtras = isExport ? '' : `
+window.addEventListener('error', function (e) {
+  try { 
+    var msg = e.message || '未知错误';
+    if (msg === 'Script error.' && e.filename) msg = '跨域脚本错误：' + e.filename;
+    _realParent.postMessage({ type: 'code-error', message: msg, lineno: e.lineno || 0, colno: e.colno || 0 }, '*'); 
+  } catch (_) {}
+}, true);
+window.addEventListener('unhandledrejection', function (e) {
+  try { _realParent.postMessage({ type: 'code-error', message: 'Promise: ' + (e.reason && e.reason.message ? e.reason.message : String(e.reason)) }, '*'); } catch (_) {}
+});
+`;
+
+  const recordScript = isExport ? '' : `
+var _recorder = null;
+var _chunks = [];
+var _recordMime = '';
+function _startRecording() {
+  var canvas = document.getElementById('myCanvas');
+  if (!canvas) { _realParent.postMessage({ type: 'record-error', message: '画布尚未就绪' }, '*'); return; }
+  if (!canvas.captureStream || typeof MediaRecorder === 'undefined') { _realParent.postMessage({ type: 'record-error', message: '此浏览器不支持录制' }, '*'); return; }
+  var candidates = ['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'];
+  var mime = '';
+  for (var i = 0; i < candidates.length; i++) { if (MediaRecorder.isTypeSupported(candidates[i])) { mime = candidates[i]; break; } }
+  if (!mime) { _realParent.postMessage({ type: 'record-error', message: '无可用编码格式' }, '*'); return; }
+  _chunks = []; _recordMime = mime;
+  var stream;
+  try { stream = canvas.captureStream(30); _recorder = new MediaRecorder(stream, { mimeType: mime }); }
+  catch (err) { _realParent.postMessage({ type: 'record-error', message: '创建录制器失败：' + err.message }, '*'); return; }
+  _recorder.ondataavailable = function (ev) { if (ev.data && ev.data.size > 0) _chunks.push(ev.data); };
+  _recorder.onstop = function () {
+    var isMP4 = _recordMime.indexOf('mp4') >= 0;
+    var blob = new Blob(_chunks, { type: _recordMime });
+    blob.arrayBuffer().then(function (buf) {
+      try { _realParent.postMessage({ type: 'record-done', buffer: buf, isMP4: isMP4 }, '*', [buf]); }
+      catch (_) { _realParent.postMessage({ type: 'record-done', buffer: buf, isMP4: isMP4 }, '*'); }
+    });
+    try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (_) {}
+  };
+  _recorder.start();
+  _realParent.postMessage({ type: 'record-started' }, '*');
+}
+function _stopRecording() { if (_recorder && _recorder.state !== 'inactive') { try { _recorder.stop(); } catch (_) {} } }
+window.addEventListener('message', function (e) {
+  var cmd = e.data && e.data.type;
+  try { 
+    if (cmd === 'record-start') { _startRecording(); } 
+    else if (cmd === 'record-stop') { _stopRecording(); } 
+  } catch (_) {}
+});
+
+/* ===== [FIX] 手势接管：加入 requestAnimationFrame 节流，合并高频事件 ===== */
+var _pinchState = null;
+var _panState = null;
+
+var _pendingPanDx = 0;
+var _pendingPanDy = 0;
+var _pendingPinch = null;
+var _rafPending = false;
+
+function _flushGestures() {
+  if (_pendingPinch) {
+    try { _realParent.postMessage(_pendingPinch, '*'); } catch(_) {}
+    _pendingPinch = null;
+  } else if (_pendingPanDx !== 0 || _pendingPanDy !== 0) {
+    try { _realParent.postMessage({ type: 'gesture-pan', dx: _pendingPanDx, dy: _pendingPanDy }, '*'); } catch(_) {}
+    _pendingPanDx = 0;
+    _pendingPanDy = 0;
+  }
+  _rafPending = false;
+}
+
+function _scheduleGestureFlush() {
+  if (_rafPending) return;
+  _rafPending = true;
+  requestAnimationFrame(_flushGestures);
+}
+
+function _dist(a, b) {
+  var dx = a.clientX - b.clientX, dy = a.clientY - b.clientY;
+  return Math.sqrt(dx * dx + dy * dy);
+}
+
+document.addEventListener('touchstart', function (e) {
+  if (e.touches.length === 2) {
+    _pinchState = {
+      dist: _dist(e.touches[0], e.touches[1]),
+      cx: (e.touches[0].clientX + e.touches[1].clientX) / 2,
+      cy: (e.touches[0].clientY + e.touches[1].clientY) / 2
+    };
+    _panState = null;
+  } else if (e.touches.length === 1) {
+    _panState = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    _pinchState = null;
+  }
+}, { passive: true, capture: true });
+
+document.addEventListener('touchmove', function (e) {
+  if (e.touches.length === 2 && _pinchState) {
+    var dist = _dist(e.touches[0], e.touches[1]);
+    var cx = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+    var cy = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+    var scaleFactor = _pinchState.dist > 0 ? (dist / _pinchState.dist) : 1;
+    
+    _pendingPinch = {
+      type: 'gesture-pinch',
+      scaleFactor: scaleFactor,
+      cx: cx, cy: cy,
+      dcx: cx - _pinchState.cx,
+      dcy: cy - _pinchState.cy
+    };
+    _scheduleGestureFlush();
+    
+    _pinchState.dist = dist;
+    _pinchState.cx = cx;
+    _pinchState.cy = cy;
+    e.preventDefault(); e.stopPropagation();
+  } else if (e.touches.length === 1 && _panState) {
+    var dx = e.touches[0].clientX - _panState.x;
+    var dy = e.touches[0].clientY - _panState.y;
+    
+    _pendingPanDx += dx;
+    _pendingPanDy += dy;
+    _scheduleGestureFlush();
+    
+    _panState.x = e.touches[0].clientX;
+    _panState.y = e.touches[0].clientY;
+    e.preventDefault(); e.stopPropagation();
+  }
+}, { passive: false, capture: true });
+
+document.addEventListener('touchend', function (e) {
+  if (e.touches.length < 2) _pinchState = null;
+  if (e.touches.length === 0) {
+    _panState = null;
+    _pinchState = null;
+    _flushGestures(); // 确保最后一次位置被应用
+  }
+}, { passive: true, capture: true });
+document.addEventListener('touchcancel', function () { 
+  _pinchState = null; _panState = null;
+  _flushGestures();
+}, { passive: true, capture: true });
+
+document.addEventListener('wheel', function (e) {
+  if (e.ctrlKey || e.metaKey) {
+    e.preventDefault();
+    try { _realParent.postMessage({ type: 'gesture-wheel', deltaY: e.deltaY, x: e.clientX, y: e.clientY }, '*'); } catch (_) {}
+  }
+}, { passive: false, capture: true });
+
+document.addEventListener('pointerdown', function (e) { try { _realParent.postMessage({ type: 'outside-click' }, '*'); } catch (_) {} }, { passive: true, capture: true });
+['gesturestart', 'gesturechange', 'gestureend'].forEach(function (evt) {
+  document.addEventListener(evt, function (e) { e.preventDefault(); }, { passive: false });
+});
+document.addEventListener('dblclick', function (e) { e.preventDefault(); }, { passive: false });
+`;
+
+  return `<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Paper.js Sketch</title>
+<style>
+  html, body { margin:0; padding:0; width:100%; height:100%; overflow:hidden; background:transparent; touch-action:none; }
+  canvas { display:block; width:100%; height:100%; touch-action:none; }
+</style>
+<script src="${PAPER_CDN}" onerror="try{parent.postMessage({type:'p5-error',message:'Paper.js 核心库加载失败'},'*')}catch(_){}"><\/script>
+</head>
+<body>
+<canvas id="myCanvas" resize></canvas>
+<script>
+${injectScript}
+${previewExtras}
+<\/script>
+<script>
+window.addEventListener('load', function() {
+  setTimeout(function() {
+    try {
+      ${escapeUserCode(userCode)}
+    } catch (err) {
+      try { _realParent.postMessage({ type: 'code-error', message: err.message || '运行时错误', lineno: 0, colno: 0 }, '*'); } catch (_) {}
+      throw err;
+    }
+  }, 10);
+});
+<\/script>
+<script>
+${recordScript}
+<\/script>
+</body>
+</html>`;
+}
+
+function updatePreview(manual = false) {
+  isManualRun = manual;
+  const code = editor ? editor.getValue() : buildTemplate();
+  previewEl.srcdoc = buildRuntimeHTML(code);
+}
+function schedulePreview() {
+  if (isRecording) return;
+  if (!autoPreviewEnabled) return;
+  clearTimeout(renderTimer);
+  renderTimer = setTimeout(() => updatePreview(false), 300);
+}
+function runCode() {
+  if (isRecording) { showToast('录制中，无法运行'); return; }
+  clearTimeout(inputTimer);
+  clearTimeout(renderTimer);
+  updatePreview(true);
+  blurEditor();
+  btnRun.classList.remove('spinning');
+  void btnRun.offsetWidth;
+  btnRun.classList.add('spinning');
+  setTimeout(() => btnRun.classList.remove('spinning'), 520);
+}
+
+/* ===== [FIX] 父页面加入 requestAnimationFrame 节流 ===== */
+let _stageNeedsUpdate = false;
+
+function applyStageTransform() {
+  if (_stageNeedsUpdate) return;
+  _stageNeedsUpdate = true;
+  requestAnimationFrame(() => {
+    previewStage.style.transform = `translate3d(${stagePanX}px, ${stagePanY}px, 0) scale(${stageScale})`;
+    zoomResetBtn.textContent = Math.round(stageScale * 100) + '%';
+    _stageNeedsUpdate = false;
+  });
+}
+
+function zoomAt(factor, localX, localY) {
+  const W = previewWrap.clientWidth;
+  const H = previewWrap.clientHeight;
+  const newScale = clamp(stageScale * factor, 0.25, 8);
+  if (newScale === stageScale) return;
+  const ratio = newScale / stageScale;
+  const relX = localX - W / 2 - stagePanX;
+  const relY = localY - H / 2 - stagePanY;
+  stagePanX = localX - W / 2 - relX * ratio;
+  stagePanY = localY - H / 2 - relY * ratio;
+  stageScale = newScale;
+  applyStageTransform();
+}
+function zoomByButton(factor) {
+  const W = previewWrap.clientWidth;
+  const H = previewWrap.clientHeight;
+  zoomAt(factor, W / 2, H / 2);
+}
+function setPreviewBg(bg) {
+  previewBg = bg;
+  previewWrap.className = 'preview-wrap bg-' + bg;
+  bgBtns.forEach(b => b.classList.toggle('is-active', b.dataset.bg === bg));
+  try { localStorage.setItem(BG_KEY, bg); } catch (_) {}
+}
+function postToIframe(type) {
+  try {
+    if (previewEl.contentWindow) previewEl.contentWindow.postMessage({ type }, '*');
+  } catch (_) {}
+}
+function updateWrapLabel() {
+  if (wrapEnabled) btnWrapToggle.innerHTML = '自动换行 <span class="wrap-check">✓</span>';
+  else btnWrapToggle.textContent = '自动换行';
+}
+function setWrap(on) {
+  wrapEnabled = !!on;
+  if (editor) editor.setOption('lineWrapping', wrapEnabled);
+  updateWrapLabel();
+  try { localStorage.setItem(WRAP_KEY, wrapEnabled ? '1' : '0'); } catch (_) {}
+}
+function updateAutoPreviewLabel() {
+  if (autoPreviewEnabled) btnAutoPreviewToggle.innerHTML = '自动预览 <span class="wrap-check">✓</span>';
+  else btnAutoPreviewToggle.textContent = '自动预览';
+}
+function setAutoPreview(on) {
+  autoPreviewEnabled = !!on;
+  updateAutoPreviewLabel();
+  try { localStorage.setItem(AUTO_PREVIEW_KEY, autoPreviewEnabled ? '1' : '0'); } catch (_) {}
+  if (autoPreviewEnabled && !isRecording && editor) updatePreview(false);
+}
+function formatCode() {
+  if (typeof js_beautify === 'undefined') { showToast('格式化库未加载，请检查网络'); return; }
+  try {
+    const code = editor.getValue();
+    const formatted = js_beautify(code, {
+      indent_size: 2, indent_char: ' ', preserve_newlines: true,
+      max_preserve_newlines: 2, end_with_newline: true, wrap_line_length: 0
+    });
+    if (formatted === code) return;
+    const lastLine = editor.lastLine();
+    const lastCh = editor.getLine(lastLine).length;
+    const cur = editor.getCursor();
+    editor.operation(() => {
+      editor.replaceRange(formatted, { line: 0, ch: 0 }, { line: lastLine, ch: lastCh });
+      const newLastLine = editor.lastLine();
+      const safeLine = Math.min(cur.line, newLastLine);
+      const safeCh = Math.min(cur.ch, editor.getLine(safeLine).length);
+      editor.setCursor({ line: safeLine, ch: safeCh });
+    });
+    saveDraft();
+  } catch (err) { showToast('格式化失败：' + (err && err.message || '未知错误')); }
+}
+function clearCode() {
+  if (isRecording) { showToast('录制中，无法清空'); return; }
+  if (!editor) return;
+  const lastLine = editor.lineCount() - 1;
+  if (lastLine === 0 && editor.getLine(0) === '') return;
+  const lastCh = editor.getLine(lastLine).length;
+  editor.replaceRange('', { line: 0, ch: 0 }, { line: lastLine, ch: lastCh });
+}
+function dataURLToBlob(dataURL) {
+  const parts = dataURL.split(',');
+  const m = parts[0].match(/:(.*?);/);
+  const mime = m ? m[1] : 'image/png';
+  const bstr = atob(parts[1]);
+  const n = bstr.length;
+  const u8arr = new Uint8Array(n);
+  for (let i = 0; i < n; i++) u8arr[i] = bstr.charCodeAt(i);
+  return new Blob([u8arr], { type: mime });
+}
+function isIOSDevice() {
+  return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+function fallbackDownloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  a.rel = 'noopener'; a.style.display = 'none';
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+function legacyDownload(blob, filename) { fallbackDownloadBlob(blob, filename); }
+function guessMime(filename, fallback) {
+  const ext = String(filename).split('.').pop().toLowerCase();
+  const map = { html: 'text/html', htm: 'text/html', mp4: 'video/mp4', webm: 'video/webm', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', svg: 'image/svg+xml' };
+  return map[ext] || fallback || 'application/octet-stream';
+}
+function shareOrDownload(blob, filename, onDone) {
+  const mime = blob.type && blob.type.indexOf('application/octet-stream') === -1 ? blob.type : guessMime(filename, blob.type);
+  let file = null;
+  try { file = new File([blob], filename, { type: mime }); } catch (_) {}
+  const isCoarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+  const canShareFiles = !!(isCoarse && file && navigator.share && navigator.canShare && navigator.canShare({ files: [file] }));
+  if (canShareFiles) {
+    navigator.share({ files: [file] })
+      .then(() => { onDone && onDone('shared'); })
+      .catch(err => {
+        if (err && err.name === 'AbortError') { onDone && onDone('cancelled'); return; }
+        try { legacyDownload(blob, filename); onDone && onDone('downloaded'); }
+        catch (_) { onDone && onDone('failed', err); }
+      });
+    return;
+  }
+  legacyDownload(blob, filename);
+  onDone && onDone('downloaded');
+}
+function saveHTML() {
+  const code = editor.getValue();
+  const html = buildRuntimeHTML(code, true);
+  const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+  const filename = timestampFilename('sketch', 'html');
+  shareOrDownload(blob, filename, (result, err) => {
+    if (result === 'failed') showToast('保存失败，请重试' + (err && err.message ? '：' + err.message : ''));
+  });
+}
+function setEditorReadOnly(on) { if (editor) editor.setOption('readOnly', on ? 'nocursor' : false); }
+function updateRecordButton() {
+  if (isRecording) {
+    btnRecordMP4.textContent = '停止录制';
+    btnRecordMP4.classList.add('is-recording');
+    btnRecordMP4.classList.remove('is-ready');
+    btnDiscardRecord.hidden = true;
+  } else if (pendingRecord) {
+    btnRecordMP4.textContent = pendingRecord.isMP4 ? '下载 MP4' : '下载 WebM';
+    btnRecordMP4.classList.remove('is-recording');
+    btnRecordMP4.classList.add('is-ready');
+    btnDiscardRecord.hidden = false;
+  } else {
+    btnRecordMP4.textContent = '录制 MP4';
+    btnRecordMP4.classList.remove('is-recording', 'is-ready');
+    btnDiscardRecord.hidden = true;
+  }
+}
+function handleRecordClick() {
+  if (isRecording) { postToIframe('record-stop'); return; }
+  if (pendingRecord) {
+    const { blob, filename } = pendingRecord;
+    shareOrDownload(blob, filename, (result, err) => {
+      if (result === 'shared' || result === 'downloaded') { pendingRecord = null; updateRecordButton(); }
+      else if (result === 'failed') showToast('保存失败，请重试' + (err && err.message ? '：' + err.message : ''));
+    });
+    return;
+  }
+  postToIframe('record-start');
+}
+function closeAllMenus() {
+  menuRight.hidden = true; menuLeft.hidden = true; previewMenu.hidden = true;
+  if (menuAssets) menuAssets.hidden = true;
+  if (aiModelPopup) aiModelPopup.hidden = true;
+  btnMenuRight.setAttribute('aria-expanded', 'false');
+  btnMenuLeft.setAttribute('aria-expanded', 'false');
+  btnPreviewMenu.setAttribute('aria-expanded', 'false');
+  if (btnAssetsMenu) btnAssetsMenu.setAttribute('aria-expanded', 'false');
+}
+function openMenu(menu, btn) {
+  closeAllMenus();
+  menu.hidden = false;
+  menu.style.top = 'calc(100% + 6px)';
+  menu.style.bottom = 'auto';
+  menu.style.maxHeight = '';
+  menu.style.overflowY = '';
+  btn.setAttribute('aria-expanded', 'true');
+  const btnRect = btn.getBoundingClientRect();
+  const menuH = menu.offsetHeight;
+  const spaceBelow = window.innerHeight - btnRect.bottom;
+  if (spaceBelow < menuH + 12) {
+    menu.style.top = 'auto';
+    menu.style.bottom = 'calc(100% + 6px)';
+    const spaceAbove = btnRect.top;
+    if (spaceAbove < menuH + 12) {
+      menu.style.maxHeight = Math.max(spaceAbove - 12, 120) + 'px';
+      menu.style.overflowY = 'auto';
+    }
+  }
+}
+btnMenuRight.addEventListener('click', e => { e.stopPropagation(); if (menuRight.hidden) openMenu(menuRight, btnMenuRight); else closeAllMenus(); });
+btnMenuLeft.addEventListener('click', e => { e.stopPropagation(); if (menuLeft.hidden) openMenu(menuLeft, btnMenuLeft); else closeAllMenus(); });
+btnPreviewMenu.addEventListener('click', e => { e.stopPropagation(); if (previewMenu.hidden) openMenu(previewMenu, btnPreviewMenu); else closeAllMenus(); });
+
+document.addEventListener('pointerdown', e => {
+  if (e.target.closest('.ai-modal')) return;
+  if (e.target.closest('#btnAIModelPlus')) return;
+  if (e.target.closest('#aiModelPopup')) return;
+  if (e.target.closest('.menu, #btnMenuRight, #btnPreviewMenu, #btnMenuLeft, #btnAssetsMenu')) return;
+  const anyOpen = !menuRight.hidden || !previewMenu.hidden || !menuLeft.hidden || !menuAssets.hidden || (aiModelPopup && !aiModelPopup.hidden);
+  closeAllMenus();
+  if (e.target.closest('#previewWrap') && !e.target.closest('.preview-menu-wrap, .view-controls')) { blurActiveElement(); return; }
+  if (!aiPane.hidden && e.target.closest('.ai-pane') && !e.target.closest('.ai-input-row, .ai-result')) { blurActiveElement(); return; }
+  if (anyOpen) blurActiveElement();
+});
+
+// ================= 分栏布局 =================
+function applySplit() {
+  const EPS = 0.0001;
+  const dragging = splitDragging;
+  const previewHidden = !dragging && splitRatio <= EPS;
+  const editorHidden = !dragging && splitRatio >= 1 - EPS;
+  if (previewHidden) {
+    previewWrap.style.flex = '0 0 0px'; previewWrap.style.minHeight = '0';
+    editorWrap.style.flex = '1 1 0'; editorWrap.style.minHeight = '100px'; editorWrap.style.overflow = '';
+  } else if (editorHidden) {
+    previewWrap.style.flex = '1 1 0'; previewWrap.style.minHeight = '80px';
+    editorWrap.style.flex = '0 0 0px'; editorWrap.style.minHeight = '0'; editorWrap.style.overflow = 'hidden';
+  } else {
+    const minP = dragging ? 0 : 80; const minE = dragging ? 0 : 100;
+    previewWrap.style.flex = (splitRatio * 100) + ' 1 0'; previewWrap.style.minHeight = minP + 'px';
+    editorWrap.style.flex = ((1 - splitRatio) * 100) + ' 1 0'; editorWrap.style.minHeight = minE + 'px'; editorWrap.style.overflow = '';
+  }
+  const visible = !editorHidden;
+  if (editor && visible !== lastEditorVisible) {
+    lastEditorVisible = visible;
+    if (visible) requestAnimationFrame(() => { try { editor.refresh(); } catch (_) {} });
+  }
+  if (!dragging) { try { localStorage.setItem(SPLIT_KEY, String(splitRatio)); } catch (_) {} }
+}
+function refreshEditorSoon() { if (editor) requestAnimationFrame(() => { try { editor.refresh(); } catch (_) {} }); }
+let splitDragging = false, splitMoved = false;
+let splitStartY = 0, splitStartH = 0;
+let lastDownTime = 0, lastDownY = 0;
+const DBLCLICK_MS = 350, DBLCLICK_DIST = 10;
+
+function onSplitDown(e) {
+  if (e.target.closest('.tool-btn, .menu, .menu__item')) return;
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  const now = Date.now();
+  if (now - lastDownTime < DBLCLICK_MS && Math.abs(e.clientY - lastDownY) < DBLCLICK_DIST) {
+    lastDownTime = 0; lastDownY = 0; splitDragging = false; splitRatio = 0.8; applySplit(); refreshEditorSoon(); return;
+  }
+  lastDownTime = now; lastDownY = e.clientY;
+  splitDragging = true; splitMoved = false; splitStartY = e.clientY;
+  splitStartH = previewWrap.getBoundingClientRect().height;
+  try { splitterEl.setPointerCapture(e.pointerId); } catch (_) {}
+  document.body.style.cursor = 'ns-resize'; document.body.style.userSelect = 'none';
+}
+function onSplitMove(e) {
+  if (!splitDragging) return;
+  const dy = e.clientY - splitStartY;
+  if (!splitMoved && Math.abs(dy) < 3) return;
+  splitMoved = true;
+  const appRect = appEl.getBoundingClientRect();
+  const splitterH = splitterEl.getBoundingClientRect().height;
+  const totalH = appRect.height - splitterH;
+  splitRatio = clamp((splitStartH + dy) / totalH, 0, 1);
+  applySplit();
+}
+function onSplitUp(e) {
+  if (!splitDragging) return;
+  splitDragging = false;
+  try { splitterEl.releasePointerCapture(e.pointerId); } catch (_) {}
+  document.body.style.cursor = ''; document.body.style.userSelect = '';
+  if (splitMoved) {
+    lastDownTime = 0; lastDownY = 0; splitMoved = false;
+    if (splitRatio <= 0.10) splitRatio = 0;
+    else if (splitRatio >= 0.90) splitRatio = 1;
+  }
+  applySplit();
+  if (splitMoved) refreshEditorSoon();
+}
+splitterEl.addEventListener('pointerdown', onSplitDown);
+splitterEl.addEventListener('pointermove', onSplitMove);
+splitterEl.addEventListener('pointerup', onSplitUp);
+splitterEl.addEventListener('pointercancel', onSplitUp);
+
+['gesturestart', 'gesturechange', 'gestureend'].forEach(evt => { document.addEventListener(evt, e => e.preventDefault(), { passive: false }); });
+document.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+
+function installDoubleTapGuard(el, opts) {
+  opts = opts || {};
+  el.addEventListener('mousedown', e => { if (e.detail >= 2 && !e.target.closest('.tool-btn, .menu, .menu__item')) e.preventDefault(); });
+  el.addEventListener('dblclick', e => { e.preventDefault(); });
+  if (opts.touch) {
+    let lastEnd = 0;
+    el.addEventListener('touchend', e => {
+      if (e.target.closest('.tool-btn, .menu, .menu__item, .view-controls, .preview-menu-wrap, .zoom-btn, .zoom-label, .bg-btn')) return;
+      const now = Date.now();
+      if (now - lastEnd < 300) e.preventDefault();
+      lastEnd = now;
+    }, { passive: false });
+  }
+}
+installDoubleTapGuard(splitterEl, { touch: true });
+
+// ================= 草稿存取 =================
+function saveDraft() { try { localStorage.setItem(DRAFT_KEY, JSON.stringify({ code: editor ? editor.getValue() : '' })); } catch (_) {} }
+function loadDraft() {
+  try {
+    const s = localStorage.getItem(DRAFT_KEY);
+    if (!s) return null;
+    const d = JSON.parse(s);
+    if (d && typeof d.code === 'string') return d.code;
+  } catch (_) {}
+  return null;
+}
+
+// ================= AI 配置 =================
+function loadAIConfig() {
+  try {
+    const raw = localStorage.getItem(AI_STORE_KEY);
+    if (!raw) return;
+    const d = JSON.parse(raw);
+    if (!d || !d.configs) return;
+    Object.keys(AI_PRESETS).forEach(id => { const c = d.configs[id]; if (c && c.apiKey) aiConfig.configs[id] = c; });
+    if (d.current && aiConfig.configs[d.current]) aiConfig.current = d.current;
+  } catch (_) {}
+}
+function saveAIConfig() { try { localStorage.setItem(AI_STORE_KEY, JSON.stringify(aiConfig)); } catch (_) {} }
+function isAIConfigured(id) { const c = aiConfig.configs[id]; return !!(c && c.apiKey); }
+function modelCanTools(id) { const c = aiConfig.configs[id]; return !!(c && c.tools); }
+function modelCanVision(id) { const c = aiConfig.configs[id]; return !!(c && c.vision); }
+function getModelLabel(id) {
+  const conf = aiConfig.configs[id];
+  if (id === 'custom' && conf && conf.displayName) return conf.displayName;
+  return AI_PRESETS[id].label;
+}
+
+function openAIPanel() {
+  aiPane.hidden = false;
+  if (cmWrapper) cmWrapper.style.display = 'none';
+  btnAI.classList.add('is-active');
+  btnAI.innerHTML = ICON_CODE;
+  btnAI.title = '代码编辑';
+  btnAI.setAttribute('aria-label', '代码编辑');
+  updateSendState(); updateAIImageBar();
+  setTimeout(() => { try { aiInput.focus(); } catch (_) {} }, 80);
+}
+function closeAIPanel() {
+  aiPane.hidden = true;
+  if (cmWrapper) cmWrapper.style.display = '';
+  btnAI.classList.remove('is-active');
+  btnAI.innerHTML = ICON_AI;
+  btnAI.title = 'AI 助手';
+  btnAI.setAttribute('aria-label', 'AI 助手');
+  try { aiInput.blur(); } catch (_) {}
+  if (editor) requestAnimationFrame(() => { try { editor.refresh(); } catch (_) {} });
+}
+function updateSendState() { btnAISend.disabled = aiSending || !isAIConfigured(aiConfig.current); }
+
+function updateAIImageBar() {
+  const selected = uploadedImages.filter(i => i.selected);
+  if (selected.length === 0) { aiImageBar.hidden = true; return; }
+  aiImageBar.hidden = false; aiImageBar.innerHTML = '';
+  const id = aiConfig.current;
+  const canVision = id && isAIConfigured(id) && modelCanVision(id);
+  const attached = canVision ? selected.slice(0, IMG_ATTACH_LIMIT) : [];
+  const overLimit = canVision ? selected.slice(IMG_ATTACH_LIMIT) : [];
+  let prefix;
+  if (!id) prefix = '📎 未选择模型';
+  else if (!canVision) prefix = '📎 当前模型不支持图片，仅发送文本';
+  else if (overLimit.length > 0) prefix = `📎 本次发送 ${attached.length} 张（已选 ${selected.length}，超出 ${overLimit.length} 张未发）`;
+  else prefix = `📎 本次发送 ${attached.length} 张`;
+  const text = document.createElement('span');
+  text.className = 'ai-image-bar__text'; text.textContent = prefix; aiImageBar.appendChild(text);
+  selected.forEach(img => {
+    const chip = document.createElement('span');
+    chip.className = 'ai-image-bar__chip';
+    if (!canVision) chip.classList.add('is-disabled');
+    else if (overLimit.includes(img)) chip.classList.add('is-over');
+    chip.textContent = img.name; chip.title = img.name; aiImageBar.appendChild(chip);
+  });
+}
+
+function positionAIModelPopup() {
+  if (aiModelPopup.hidden) return;
+  const rect = btnAIModelPlus.getBoundingClientRect();
+  const gap = 8;
+  aiModelPopup.style.visibility = 'hidden';
+  const popupW = aiModelPopup.offsetWidth;
+  const popupH = aiModelPopup.offsetHeight;
+  const vv = window.visualViewport;
+  const offsetTop = vv ? vv.offsetTop : 0;
+  const offsetLeft = vv ? vv.offsetLeft : 0;
+  const vh = vv ? vv.height : window.innerHeight;
+  const vw = vv ? vv.width : window.innerWidth;
+  const actualTop = rect.top + offsetTop;
+  const actualBottom = rect.bottom + offsetTop;
+  const actualLeft = rect.left + offsetLeft;
+  const spaceAbove = actualTop;
+  const spaceBelow = window.innerHeight - actualBottom;
+  let top, left;
+  if (spaceAbove >= popupH + gap || spaceAbove >= spaceBelow) top = actualTop - popupH - gap;
+  else top = actualBottom + gap;
+  left = actualLeft;
+  if (left + popupW > vw + offsetLeft - 8) left = Math.max(8, vw + offsetLeft - popupW - 8);
+  if (top < 8) top = 8;
+  aiModelPopup.style.left = left + 'px';
+  aiModelPopup.style.top = top + 'px';
+  aiModelPopup.style.visibility = '';
+}
+
+function renderAIModelList() {
+  aiModelPopup.innerHTML = '';
+  Object.entries(AI_PRESETS).forEach(([id, preset]) => {
+    const configured = isAIConfigured(id);
+    const isCurrent = aiConfig.current === id;
+    const item = document.createElement('div');
+    item.className = 'ai-model-item' + (isCurrent ? ' is-current' : '');
+    const nameSpan = document.createElement('span');
+    nameSpan.className = 'ai-model-name'; nameSpan.textContent = getModelLabel(id); item.appendChild(nameSpan);
+    const statusSpan = document.createElement('span');
+    if (isCurrent) { statusSpan.className = 'ai-model-status is-ok'; statusSpan.textContent = '✓ 当前'; }
+    else if (configured) { statusSpan.className = 'ai-model-status is-muted'; statusSpan.textContent = '已配置'; }
+    else { statusSpan.className = 'ai-model-status is-none'; statusSpan.textContent = '未配置'; }
+    item.appendChild(statusSpan);
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button'; editBtn.className = 'ai-model-edit'; editBtn.textContent = '⚙'; editBtn.title = '编辑配置';
+    editBtn.addEventListener('click', (e) => { e.stopPropagation(); aiModelPopup.hidden = true; openAISettings(id); });
+    item.appendChild(editBtn);
+    item.addEventListener('click', () => {
+      aiModelPopup.hidden = true;
+      if (configured) { aiConfig.current = id; saveAIConfig(); updateSendState(); updateAIImageBar(); }
+      else openAISettings(id);
+    });
+    aiModelPopup.appendChild(item);
+  });
+}
+
+function openAISettings(id) {
+  const preset = AI_PRESETS[id];
+  const conf = aiConfig.configs[id];
+  editingAIModelId = id;
+  if (id === 'custom') { aiModalTitle.textContent = '添加自定义模型'; aiModalDisplayNameWrap.hidden = false; aiModalDisplayName.value = (conf && conf.displayName) || ''; }
+  else { aiModalTitle.textContent = '配置 ' + preset.label; aiModalDisplayNameWrap.hidden = true; }
+  aiModalEndpoint.value = (conf && conf.endpoint) || preset.endpoint || '';
+  aiModalModel.value = (conf && conf.model) || preset.model || '';
+  aiModalApiKey.value = (conf && conf.apiKey) || '';
+  aiModalTools.checked = (conf && typeof conf.tools === 'boolean') ? conf.tools : !!preset.tools;
+  aiModalVision.checked = (conf && typeof conf.vision === 'boolean') ? conf.vision : !!preset.vision;
+  aiModalDelete.hidden = !conf;
+  showModalTestResult('', ''); updateTestBtnState(); aiModal.hidden = false;
+  setTimeout(() => { try { aiModalApiKey.focus(); } catch (_) {} }, 60);
+}
+function closeAISettings() {
+  aiModal.hidden = true; editingAIModelId = null; showModalTestResult('', '');
+  if (modalTestAbort) { try { modalTestAbort.abort(); } catch (_) {} modalTestAbort = null; }
+}
+function showModalTestResult(type, msg) {
+  aiModalTestResultRow.className = 'ai-modal__test-result-row';
+  if (!msg) { aiModalTestResultRow.hidden = true; aiModalTestResult.textContent = ''; return; }
+  aiModalTestResultRow.hidden = false;
+  if (type === 'ok') aiModalTestResultRow.classList.add('is-ok');
+  else if (type === 'err') aiModalTestResultRow.classList.add('is-err');
+  else if (type === 'loading') aiModalTestResultRow.classList.add('is-loading');
+  aiModalTestResult.textContent = msg;
+}
+function updateTestBtnState() {
+  const hasEndpoint = aiModalEndpoint.value.trim().length > 0;
+  const hasKey = aiModalApiKey.value.trim().length > 0;
+  aiModalTest.disabled = !(hasEndpoint && hasKey);
+}
+async function testAIConnection() {
+  const endpoint = aiModalEndpoint.value.trim();
+  const model = aiModalModel.value.trim();
+  const apiKey = aiModalApiKey.value.trim();
+  if (!endpoint) { showModalTestResult('err', '请填写 API Endpoint'); return; }
+  if (!apiKey) { showModalTestResult('err', '请填写 API Key'); return; }
+  if (modalTestAbort) { try { modalTestAbort.abort(); } catch (_) {} }
+  modalTestAbort = new AbortController();
+  const abortCtrl = modalTestAbort;
+  const timeoutId = setTimeout(() => { try { abortCtrl.abort(); } catch (_) {} }, 15000);
+  aiModalTest.disabled = true; aiModalTest.textContent = '测试中…'; showModalTestResult('loading', '正在连接…');
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + apiKey },
+      body: JSON.stringify({ model: model || 'gpt-4o-mini', messages: [{ role: 'user', content: 'hi' }], max_tokens: 5, temperature: 0 }),
+      signal: abortCtrl.signal
+    });
+    clearTimeout(timeoutId);
+    if (!res.ok) {
+      let errText = '';
+      try { errText = await res.text(); } catch (_) {}
+      let msg;
+      if (res.status === 401) msg = 'API Key 无效或已过期';
+      else if (res.status === 403) msg = '无权访问该模型，请检查 Key 权限';
+      else if (res.status === 404) msg = 'Endpoint 路径错误，请确认是完整的 API 地址';
+      else if (res.status === 429) msg = '请求频率超限，请稍后重试';
+      else if (res.status >= 500) msg = '服务端错误，请稍后重试';
+      else msg = '请求失败：' + (errText.slice(0, 100) || 'HTTP ' + res.status);
+      showModalTestResult('err', msg);
+    } else { showModalTestResult('ok', '✓ 连接正常'); }
+  } catch (err) {
+    clearTimeout(timeoutId);
+    if (err && err.name === 'AbortError') showModalTestResult('err', '连接超时（15 秒）');
+    else showModalTestResult('err', '无法连接，请检查网络或 Endpoint 地址');
+  } finally {
+    aiModalTest.disabled = false; aiModalTest.textContent = '测试连接'; modalTestAbort = null;
+  }
+}
+
+aiModalCancel.addEventListener('click', closeAISettings);
+aiModalSave.addEventListener('click', () => {
+  const id = editingAIModelId;
+  if (!id) return;
+  const endpoint = aiModalEndpoint.value.trim();
+  const model = aiModalModel.value.trim();
+  const apiKey = aiModalApiKey.value.trim();
+  if (!endpoint) { showToast('请填写 API Endpoint'); return; }
+  if (!apiKey) { showToast('请填写 API Key'); return; }
+  const conf = { endpoint, model, apiKey, tools: !!aiModalTools.checked, vision: !!aiModalVision.checked };
+  if (id === 'custom') conf.displayName = aiModalDisplayName.value.trim() || '自定义';
+  aiConfig.configs[id] = conf;
+  aiConfig.current = id;
+  saveAIConfig(); closeAISettings(); updateSendState(); updateAIImageBar();
+});
+aiModalDelete.addEventListener('click', () => {
+  const id = editingAIModelId;
+  if (!id) return;
+  if (!confirm('删除「' + getModelLabel(id) + '」的配置？')) return;
+  delete aiConfig.configs[id];
+  if (aiConfig.current === id) aiConfig.current = null;
+  saveAIConfig(); closeAISettings(); updateSendState(); updateAIImageBar();
+});
+aiModalTest.addEventListener('click', testAIConnection);
+aiModalEndpoint.addEventListener('input', updateTestBtnState);
+aiModalApiKey.addEventListener('input', updateTestBtnState);
+
+// ================= 导出图片弹窗逻辑 =================
+function showExportImageModal() {
+  let canvas = null;
+  try {
+    const doc = previewEl.contentDocument;
+    if (doc) canvas = doc.getElementById('myCanvas');
+  } catch (_) {}
+  if (!canvas) { showToast('无法获取画布，请稍后重试'); return; }
+
+  exportScale.value = '1';
+  exportCustomSizeWrap.style.display = 'none';
+  exportBg.value = 'transparent';
+  exportCustomBgWrap.style.display = 'none';
+  exportWidth.value = canvas.width;
+  exportHeight.value = canvas.height;
+  exportFormat.value = 'image/png';
+
+  exportImageModal.hidden = false;
+}
+
+exportScale.addEventListener('change', () => {
+  if (exportScale.value === 'custom') {
+    exportCustomSizeWrap.style.display = 'flex';
+    let canvas = previewEl.contentDocument.getElementById('myCanvas');
+    exportWidth.value = canvas.width;
+    exportHeight.value = canvas.height;
+  } else {
+    exportCustomSizeWrap.style.display = 'none';
+  }
+});
+
+exportBg.addEventListener('change', () => {
+  if (exportBg.value === 'custom') {
+    exportCustomBgWrap.style.display = 'block';
+  } else {
+    exportCustomBgWrap.style.display = 'none';
+  }
+});
+
+exportFormat.addEventListener('change', () => {
+  if (exportFormat.value === 'image/jpeg' && exportBg.value === 'transparent') {
+    exportBg.value = '#ffffff';
+    exportCustomBgWrap.style.display = 'none';
+  }
+});
+
+exportCancel.addEventListener('click', () => { exportImageModal.hidden = true; });
+
+exportConfirm.addEventListener('click', () => {
+  let canvas = null;
+  try { canvas = previewEl.contentDocument.getElementById('myCanvas'); } catch (_) {}
+  if (!canvas) return;
+  
+  const format = exportFormat.value;
+  const scaleMode = exportScale.value;
+  const bg = exportBg.value === 'custom' ? exportBgColor.value : exportBg.value;
+
+  let targetW = canvas.width;
+  let targetH = canvas.height;
+
+  if (scaleMode === 'custom') {
+    targetW = Math.max(1, parseInt(exportWidth.value) || canvas.width);
+    targetH = Math.max(1, parseInt(exportHeight.value) || canvas.height);
+  } else {
+    const factor = parseFloat(scaleMode);
+    targetW = Math.round(canvas.width * factor);
+    targetH = Math.round(canvas.height * factor);
+  }
+
+  const tempCanvas = document.createElement('canvas');
+  tempCanvas.width = targetW;
+  tempCanvas.height = targetH;
+  const ctx = tempCanvas.getContext('2d');
+
+  if (format !== 'image/jpeg' && bg === 'transparent') {
+    ctx.clearRect(0, 0, targetW, targetH);
+  } else {
+    ctx.fillStyle = bg === 'transparent' ? '#ffffff' : bg;
+    ctx.fillRect(0, 0, targetW, targetH);
+  }
+
+  ctx.drawImage(canvas, 0, 0, targetW, targetH);
+
+  try {
+    let ext = 'png';
+    if (format === 'image/jpeg') ext = 'jpg';
+    if (format === 'image/webp') ext = 'webp';
+    const filename = timestampFilename('sketch', ext);
+    const dataURL = tempCanvas.toDataURL(format, 0.9);
+    const blob = dataURLToBlob(dataURL);
+    shareOrDownload(blob, filename, () => {});
+    exportImageModal.hidden = true;
+  } catch (err) {
+    if (err && err.name === 'SecurityError') showToast('画布被跨域资源污染，无法导出');
+    else showToast('保存失败：' + (err && err.message || '未知错误'));
+  }
+});
+
+// ================= SVG 导入导出 =================
+btnSaveSVG.addEventListener('click', () => {
+  closeAllMenus();
+  let paper = null;
+  try { paper = previewEl.contentWindow.paper; } catch (_) {}
+  if (!paper || !paper.project) { showToast('画布尚未就绪'); return; }
+  
+  try {
+    const svgString = paper.project.exportSVG({ asString: true });
+    const blob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
+    const filename = timestampFilename('sketch', 'svg');
+    shareOrDownload(blob, filename, () => {});
+  } catch (err) {
+    showToast('导出 SVG 失败：' + (err && err.message || '未知错误'));
+  }
+});
+
+btnOpenSVG.addEventListener('click', () => {
+  closeAllMenus();
+  svgInput.value = '';
+  svgInput.click();
+});
+
+svgInput.addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    const svgText = ev.target.result;
+    const hasCode = editor.getValue().trim().length > 0;
+    const isReplace = !hasCode || confirm('当前编辑器已有代码。点击“确定”将替换当前代码，点击“取消”将追加到末尾。');
+    
+    const codeTemplate = `// 导入 SVG\nconst svgString = \`\n${svgText.replace(/`/g, '\\`')}\n\`;\nconst svgItem = paper.project.importSVG(svgString);\n// 调整 SVG 位置至屏幕中央\nsvgItem.position = paper.view.center;\n`;
+
+    if (isReplace) {
+      editor.setValue(codeTemplate);
+    } else {
+      editor.replaceRange('\n\n' + codeTemplate, { line: editor.lineCount(), ch: 0 });
+    }
+    saveDraft();
+    runCode();
+  };
+  reader.readAsText(file);
+});
+
+// ================= 错误弹窗逻辑 =================
+errorModalCancel.addEventListener('click', () => {
+  errorModal.hidden = true;
+  pendingError = null;
+});
+
+errorModalFix.addEventListener('click', () => {
+  errorModal.hidden = true;
+  if (!pendingError) return;
+  
+  const startLine = Math.max(0, pendingError.line - 5);
+  const endLine = Math.min(editor.lineCount() - 1, pendingError.line + 5);
+  let contextCode = '';
+  for (let i = startLine; i <= endLine; i++) {
+    contextCode += editor.getLine(i) + '\n';
+  }
+
+  const prompt = `我的代码在第 ${pendingError.line} 行报错了，错误信息是："${pendingError.message}"。
+这是报错行附近的代码片段（从第 ${startLine + 1} 行开始）：
+\`\`\`js
+${contextCode}
+\`\`\`
+请帮我修复这段代码，**只返回修复后的这段代码片段**，不要用 markdown 包裹，也不要返回其他解释。`;
+
+  pendingError.startLine = startLine;
+  pendingError.endLine = endLine;
+
+  if (aiPane.hidden) openAIPanel();
+  sendAIMessage(prompt);
+});
+
+// ================= AI 消息渲染 =================
+function appendAIMsg(role, text) {
+  const div = document.createElement('div');
+  div.className = 'ai-msg ai-msg--' + role;
+  div.textContent = text;
+  aiMessagesEl.appendChild(div);
+  aiMessagesEl.scrollTop = aiMessagesEl.scrollHeight;
+  return div;
+}
+function appendAIResult(code, explanation) {
+  const wrap = document.createElement('div');
+  wrap.className = 'ai-msg ai-msg--ai';
+  if (explanation) {
+    const desc = document.createElement('div');
+    desc.textContent = explanation;
+    desc.style.marginBottom = '6px';
+    wrap.appendChild(desc);
+  }
+  const box = document.createElement('div');
+  box.className = 'ai-result';
+  const pre = document.createElement('pre');
+  pre.className = 'ai-result__code'; pre.textContent = code; box.appendChild(pre);
+  const actions = document.createElement('div');
+  actions.className = 'ai-result__actions';
+  const applyBtn = document.createElement('button');
+  applyBtn.type = 'button'; applyBtn.className = 'ai-result__btn ai-result__btn--primary'; applyBtn.textContent = '应用到编辑器';
+  applyBtn.addEventListener('click', () => {
+    if (!editor) return;
+    editor.setValue(code); saveDraft(); closeAIPanel(); updatePreview(); showToast('已应用到编辑器');
+  });
+  actions.appendChild(applyBtn);
+  const copyBtn = document.createElement('button');
+  copyBtn.type = 'button'; copyBtn.className = 'ai-result__btn'; copyBtn.textContent = '复制';
+  copyBtn.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(code); showToast('已复制'); }
+    catch (_) { showToast('复制失败'); }
+  });
+  actions.appendChild(copyBtn);
+  box.appendChild(actions); wrap.appendChild(box);
+  aiMessagesEl.appendChild(wrap); aiMessagesEl.scrollTop = aiMessagesEl.scrollHeight;
+}
+function clearAIEmptyHint() {
+  const empty = aiMessagesEl.querySelector('.ai-empty');
+  if (empty) empty.remove();
+}
+
+// ================= AI 工具执行 =================
+function safeParseJSON(s) { try { return JSON.parse(s); } catch (_) { return {}; } }
+function extractCodeFromText(text) {
+  if (!text) return '';
+  const fence = text.match(/```(?:js|javascript)?\s*([\s\S]*?)```/i);
+  if (fence) return fence[1].trim();
+  return text.trim();
+}
+function getImageMetaByDataURL(dataURL) {
+  return new Promise(resolve => {
+    const im = new Image();
+    im.onload = () => resolve({ width: im.naturalWidth, height: im.naturalHeight, ratio: +(im.naturalWidth / im.naturalHeight).toFixed(3) });
+    im.onerror = () => resolve(null);
+    im.src = dataURL;
+  });
+}
+function extractPalette(dataURL, count) {
+  return new Promise(resolve => {
+    const im = new Image();
+    im.onload = () => {
+      const size = 32;
+      const cv = document.createElement('canvas');
+      cv.width = size; cv.height = size;
+      const ctx = cv.getContext('2d');
+      try { ctx.drawImage(im, 0, 0, size, size); } catch (_) { resolve([]); return; }
+      let px;
+      try { px = ctx.getImageData(0, 0, size, size).data; } catch (_) { resolve([]); return; }
+      const map = new Map();
+      for (let i = 0; i < px.length; i += 4) {
+        if (px[i + 3] < 128) continue;
+        const r = px[i] & 0xF0; const g = px[i + 1] & 0xF0; const b = px[i + 2] & 0xF0;
+        const key = r + ',' + g + ',' + b;
+        map.set(key, (map.get(key) || 0) + 1);
+      }
+      const sorted = [...map.entries()].sort((a, b) => b[1] - a[1]).slice(0, count);
+      resolve(sorted.map(([k]) => {
+        const [r, g, b] = k.split(',').map(Number);
+        return '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
+      }));
+    };
+    im.onerror = () => resolve([]);
+    im.src = dataURL;
+  });
+}
+async function toolGetImageMeta(args) {
+  const names = Array.isArray(args.names) ? args.names : [];
+  const targets = names.length
+    ? names.map(n => uploadedImages.find(i => i.name === n)).filter(Boolean)
+    : uploadedImages.filter(i => i.selected).slice(0, IMG_ATTACH_LIMIT);
+  const result = {};
+  for (const img of targets) {
+    const meta = await getImageMetaByDataURL(img.dataURL);
+    if (meta) result[img.name] = meta;
+  }
+  return { ok: true, data: result };
+}
+async function toolGetImageColors(args) {
+  const names = Array.isArray(args.names) ? args.names : [];
+  const count = Math.max(1, Math.min(8, Number(args.count) || 5));
+  const targets = names.length
+    ? names.map(n => uploadedImages.find(i => i.name === n)).filter(Boolean)
+    : uploadedImages.filter(i => i.selected).slice(0, IMG_ATTACH_LIMIT);
+  const result = {};
+  for (const img of targets) result[img.name] = await extractPalette(img.dataURL, count);
+  return { ok: true, data: result };
+}
+
+// ================= AI 系统提示词（Paper.js 版） =================
+function getSystemPrompt(useTools) {
+  const base = `你是 Paper.js 专家。根据用户描述生成可直接运行的 Paper.js 代码。
+
+规则：
+1. 环境已自动初始化（已执行 paper.setup），无需自行创建 canvas 或初始化。
+2. 画图请使用：new paper.Path(), new paper.Path.Circle(), new paper.Path.Rectangle() 等。
+3. 样式设置：path.fillColor = 'red'; path.strokeColor = 'black'; path.strokeWidth = 2;
+4. 图片资源通过全局 textures 对象引用：new paper.Raster(textures['图片名']);
+5. SVG 资源通过 src 对象引用：paper.project.importSVG(src['文件.svg']);
+6. 动画请使用 paper.view.onFrame，例如：
+   paper.view.onFrame = function(event) {
+     path.rotate(1);
+   };
+7. 如需响应鼠标/触摸事件，请使用：
+   paper.view.onMouseDrag = function(event) { ... };
+8. 禁止引入外部库。`;
+
+  if (useTools) {
+    return base + `
+
+9. 必须调用工具进行修改，不要直接回复代码文本。根据场景选择合适的工具：
+   - write_code：从零开始写，或进行全量重写、大范围修改时使用。
+   - append_code：用户明确要求"追加""再加一段""在末尾添加"时使用。
+   - replace_selection：用户要求修改特定代码片段、或修复报错时，调用此工具替换编辑器中当前选中的代码。
+   - get_image_meta / get_image_colors：需要分析图片时调用。`;
+  }
+  return base + `
+
+9. 直接回复代码，用 \`\`\`js 代码块包裹，不要加多余解释。`;
+}
+
+function buildImageManifest(useVision, attached) {
+  if (uploadedImages.length === 0 && importedAssets.length === 0) return '';
+  const lines = ['【可用资源】'];
+  if (uploadedImages.length > 0) {
+    lines.push('图片：');
+    uploadedImages.forEach((img, i) => {
+      let status;
+      if (!img.selected) status = '（未启用）';
+      else if (!useVision) status = '（已选，本次仅文本）';
+      else if (attached.includes(img)) status = '（已附件）';
+      else status = '（已选，超出上限）';
+      lines.push(`- ${img.name}${status}`);
+    });
+    lines.push(`图片引用方式：textures['名字']`);
+  }
+  if (importedAssets.length > 0) {
+    lines.push('其他资源：');
+    importedAssets.forEach(asset => { lines.push(`- ${asset.name} (${asset.type})`); });
+    lines.push(`其他资源引用方式：src['名字']`);
+  }
+  return lines.join('\n');
+}
+
+async function callChatAPI(conf, messages, withTools) {
+  const body = { model: conf.model, messages, temperature: 0.7 };
+  if (withTools) { body.tools = AI_TOOLS; body.tool_choice = 'auto'; }
+  const res = await fetch(conf.endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + conf.apiKey },
+    body: JSON.stringify(body)
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error('HTTP ' + res.status + (errText ? '：' + errText.slice(0, 300) : ''));
+  }
+  return res.json();
+}
+
+async function runConversation(conf, useTools, useVision) {
+  const selectedAll = uploadedImages.filter(i => i.selected);
+  const attached = (useVision && selectedAll.length > 0) ? selectedAll.slice(0, IMG_ATTACH_LIMIT) : [];
+  const apiMessages = [{ role: 'system', content: getSystemPrompt(useTools) }];
+  for (let i = 0; i < aiHistory.length - 1; i++) apiMessages.push({ role: aiHistory[i].role, content: aiHistory[i].content });
+  const currentUser = aiHistory[aiHistory.length - 1];
+  const manifest = buildImageManifest(useVision, attached);
+  const enrichedText = (manifest ? manifest + '\n\n' : '') + '用户需求：' + currentUser.content;
+  let userContent;
+  if (attached.length > 0) {
+    userContent = [{ type: 'text', text: enrichedText }];
+    attached.forEach(img => { userContent.push({ type: 'image_url', image_url: { url: img.dataURL, detail: 'low' } }); });
+  } else { userContent = enrichedText; }
+  apiMessages.push({ role: 'user', content: userContent });
+
+  const MAX_ROUNDS = 6;
+  let finalCode = null;
+  let finalExplain = '';
+
+  for (let round = 0; round < MAX_ROUNDS; round++) {
+    const data = await callChatAPI(conf, apiMessages, useTools);
+    const msg = data.choices && data.choices[0] && data.choices[0].message;
+    if (!msg) throw new Error('响应格式异常');
+
+    if (!msg.tool_calls || msg.tool_calls.length === 0) {
+      const code = extractCodeFromText(msg.content || '');
+      if (code) { finalCode = code; finalExplain = ''; }
+      break;
+    }
+
+    apiMessages.push({ role: 'assistant', content: msg.content || '', tool_calls: msg.tool_calls });
+
+    for (const tc of msg.tool_calls) {
+      const fn = tc.function || {};
+      const args = safeParseJSON(fn.arguments || '{}');
+      let result;
+
+      if (fn.name === 'write_code') {
+        if (args.code) { finalCode = args.code; finalExplain = args.explanation || ''; }
+        result = { ok: true, message: '代码已接收' };
+      } else if (fn.name === 'append_code') {
+        if (args.code && editor) {
+          editor.replaceRange('\n\n' + args.code, { line: editor.lineCount(), ch: 0 });
+          saveDraft(); showToast('已追加代码到末尾');
+        }
+        result = { ok: true, message: '追加成功' };
+      } else if (fn.name === 'replace_selection') {
+        if (args.code && editor) {
+          editor.replaceSelection(args.code);
+          saveDraft(); showToast('已替换选中代码');
+        }
+        result = { ok: true, message: '替换成功' };
+      } else if (fn.name === 'get_image_meta') {
+        try { result = await toolGetImageMeta(args); } catch (e) { result = { ok: false, message: String(e.message || e) }; }
+      } else if (fn.name === 'get_image_colors') {
+        try { result = await toolGetImageColors(args); } catch (e) { result = { ok: false, message: String(e.message || e) }; }
+      } else {
+        result = { ok: false, message: 'unknown tool: ' + fn.name };
+      }
+
+      apiMessages.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(result) });
+    }
+    if (finalCode) break;
+  }
+  return { code: finalCode, explanation: finalExplain };
+}
+
+async function sendAIMessage(customPrompt) {
+  if (aiSending) return;
+  const prompt = customPrompt || aiInput.value.trim();
+  if (!prompt) return;
+  const id = aiConfig.current;
+  if (!id || !isAIConfigured(id)) { showToast('请先选择并配置模型'); return; }
+  const conf = aiConfig.configs[id];
+
+  aiSending = true;
+  updateSendState();
+  if (!customPrompt) { aiInput.value = ''; aiInput.style.height = '32px'; }
+  clearAIEmptyHint();
+  appendAIMsg('user', prompt);
+  const loadingEl = appendAIMsg('loading', '正在生成…');
+  aiHistory.push({ role: 'user', content: prompt });
+  while (aiHistory.length > 10) aiHistory.shift();
+
+  const selectedAll = uploadedImages.filter(i => i.selected);
+  const isErrorFix = !!pendingError;
+  let useTools = isErrorFix ? false : !!conf.tools;
+  let useVision = !!conf.vision && selectedAll.length > 0;
+  let lastErr = null, finalCode = null, finalExplain = '';
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const result = await runConversation(conf, useTools, useVision);
+      finalCode = result.code; finalExplain = result.explanation;
+      conf.tools = useTools;
+      conf.vision = useVision || (conf.vision && selectedAll.length === 0 ? conf.vision : false);
+      saveAIConfig();
+      break;
+    } catch (err) {
+      lastErr = err;
+      const msg = String(err && err.message || '');
+      const low = msg.toLowerCase();
+      if (useVision && (low.includes('image') || low.includes('vision') || low.includes('multimodal'))) {
+        useVision = false; loadingEl.textContent = '模型不支持图片输入，改为纯文本重试…'; continue;
+      }
+      if (useTools && (low.includes('tool') || low.includes('function'))) {
+        useTools = false; conf.tools = false; saveAIConfig();
+        loadingEl.textContent = '模型不支持工具调用，改为文本模式重试…'; continue;
+      }
+      break;
+    }
+  }
+
+  loadingEl.remove();
+
+  if (finalCode) {
+    if (pendingError && pendingError.startLine !== undefined) {
+      editor.operation(() => {
+        editor.replaceRange(
+          finalCode,
+          { line: pendingError.startLine, ch: 0 },
+          { line: pendingError.endLine, ch: editor.getLine(pendingError.endLine).length }
+        );
+      });
+      saveDraft();
+      setTimeout(() => updatePreview(true), 100);
+      appendAIMsg('ai', '✅ 代码已精准修复并重新运行。');
+      pendingError = null; 
+    } else {
+      aiHistory.push({ role: 'assistant', content: finalExplain || '已生成代码' });
+      appendAIResult(finalCode, finalExplain);
+      const current = editor.getValue().trim();
+      const isTemplate = current === buildTemplate().trim() || current === '';
+      if (isTemplate) { editor.setValue(finalCode); saveDraft(); updatePreview(); }
+    }
+  } else if (useTools) {
+    updatePreview();
+    appendAIMsg('ai', '已完成局部修改。');
+    aiHistory.push({ role: 'assistant', content: '已完成局部修改。' });
+  } else {
+    aiHistory.pop();
+    appendAIMsg('error', '请求失败：' + (lastErr && lastErr.message || '未知错误'));
+  }
+
+  aiSending = false;
+  updateSendState();
+  updateAIImageBar();
+}
+
+// ================= 事件绑定 =================
+btnAI.addEventListener('click', () => { if (aiPane.hidden) openAIPanel(); else closeAIPanel(); });
+btnAIModelPlus.addEventListener('pointerdown', (e) => { e.preventDefault(); });
+btnAIModelPlus.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const willShow = aiModelPopup.hidden;
+  aiModelPopup.hidden = !willShow;
+  if (willShow) { renderAIModelList(); positionAIModelPopup(); }
+});
+btnAISend.addEventListener('click', () => sendAIMessage());
+aiInput.addEventListener('input', function () {
+  this.style.height = '32px';
+  this.style.height = Math.min(this.scrollHeight, 120) + 'px';
+});
+aiInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendAIMessage(); }
+});
+
+btnSave.addEventListener('click', () => { closeAllMenus(); saveHTML(); });
+btnSavePNG.addEventListener('click', () => { closeAllMenus(); showExportImageModal(); });
+btnReset.addEventListener('click', () => {
+  closeAllMenus();
+  if (isRecording) { showToast('录制中，无法重置'); return; }
+  if (!confirm('恢复默认将丢失当前代码，确定？')) return;
+  editor.setValue(buildTemplate()); updatePreview(); saveDraft();
+});
+btnFormat.addEventListener('click', () => { closeAllMenus(); formatCode(); });
+btnWrapToggle.addEventListener('click', () => { setWrap(!wrapEnabled); closeAllMenus(); });
+btnAutoPreviewToggle.addEventListener('click', () => { setAutoPreview(!autoPreviewEnabled); closeAllMenus(); });
+btnClearCode.addEventListener('click', () => { closeAllMenus(); clearCode(); });
+btnRecordMP4.addEventListener('click', () => { closeAllMenus(); handleRecordClick(); });
+btnDiscardRecord.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (!pendingRecord) return;
+  pendingRecord = null; updateRecordButton(); closeAllMenus();
+});
+bgBtns.forEach(btn => { btn.addEventListener('click', () => setPreviewBg(btn.dataset.bg)); });
+zoomInBtn.addEventListener('click', () => zoomByButton(1.25));
+zoomOutBtn.addEventListener('click', () => zoomByButton(1 / 1.25));
+zoomResetBtn.addEventListener('click', () => { 
+  stageScale = 1; 
+  stagePanX = 0;
+  stagePanY = 0;
+  applyStageTransform(); 
+});
+btnRun.addEventListener('click', runCode);
+
+document.addEventListener('keydown', (e) => {
+  const mod = e.ctrlKey || e.metaKey;
+  if (mod && !e.shiftKey && (e.key === 's' || e.key === 'S')) { e.preventDefault(); saveHTML(); }
+  else if (mod && (e.key === 'Enter')) { e.preventDefault(); runCode(); }
+  else if (mod && e.shiftKey && (e.key === 'f' || e.key === 'F')) { e.preventDefault(); formatCode(); }
+  else if (e.key === 'Escape') { closeAllMenus(); }
+});
+
+window.addEventListener('message', e => {
+  const d = e.data;
+  if (!d) return;
+  if (e.source !== previewEl.contentWindow) return;
+  if (d.type === 'outside-click') { closeAllMenus(); blurActiveElement(); return; }
+  if (d.type === 'p5-error') { showToast(d.message || 'Paper.js 加载失败'); return; }
+  
+  /* ===== 手势操作处理（rAF 节流已在 iframe 中处理，此处直接累积状态） ===== */
+  if (d.type === 'gesture-pinch') {
+    const W = previewWrap.clientWidth;
+    const H = previewWrap.clientHeight;
+    stagePanX += (d.dcx || 0) * stageScale;
+    stagePanY += (d.dcy || 0) * stageScale;
+    if (d.scaleFactor && d.scaleFactor !== 1) {
+      const px = W / 2 + stagePanX + (d.cx - W / 2) * stageScale;
+      const py = H / 2 + stagePanY + (d.cy - H / 2) * stageScale;
+      zoomAt(d.scaleFactor, px, py);
+    } else {
+      applyStageTransform();
+    }
+    return;
+  }
+  if (d.type === 'gesture-wheel') {
+    const W = previewWrap.clientWidth;
+    const H = previewWrap.clientHeight;
+    const px = W / 2 + stagePanX + (d.x - W / 2) * stageScale;
+    const py = H / 2 + stagePanY + (d.y - H / 2) * stageScale;
+    zoomAt(d.deltaY < 0 ? 1.1 : (1 / 1.1), px, py);
+    return;
+  }
+  if (d.type === 'gesture-pan') {
+    stagePanX += (d.dx || 0) * stageScale;
+    stagePanY += (d.dy || 0) * stageScale;
+    applyStageTransform();
+    return;
+  }
+
+  if (d.type === 'code-error') {
+    if (isManualRun) {
+      pendingError = {
+        line: d.lineno || 1,
+        message: d.message || '未知错误'
+      };
+      errorModalText.textContent = `第 ${pendingError.line} 行：${pendingError.message}`;
+      errorModal.hidden = false;
+    } else {
+      console.warn('[自动预览错误]', d.message, d.lineno ? '行:' + d.lineno : '');
+    }
+    return;
+  }
+  if (d.type === 'record-started') { isRecording = true; setEditorReadOnly(true); updateRecordButton(); showToast('开始录制…'); }
+  else if (d.type === 'record-done') {
+    isRecording = false; setEditorReadOnly(false);
+    if (!(d.buffer instanceof ArrayBuffer)) return;
+    const isMP4 = !!d.isMP4;
+    const blob = new Blob([d.buffer], { type: isMP4 ? 'video/mp4' : 'video/webm' });
+    const filename = timestampFilename('sketch', isMP4 ? 'mp4' : 'webm');
+    shareOrDownload(blob, filename, (result) => {
+      if (result === 'shared' || result === 'downloaded') { pendingRecord = null; updateRecordButton(); }
+      else {
+        pendingRecord = { blob, isMP4, filename }; updateRecordButton();
+        if (result === 'failed') showToast('请点击「' + (isMP4 ? '下载 MP4' : '下载 WebM') + '」保存');
+      }
+    });
+  } else if (d.type === 'record-error') {
+    isRecording = false; setEditorReadOnly(false); updateRecordButton();
+    showToast('录制失败：' + (d.message || '未知错误'));
+  }
+});
+window.addEventListener('resize', () => { closeAllMenus(); });
+
+async function initImages() {
+  const saved = await loadImagesFromDB();
+  if (saved && saved.length) {
+    uploadedImages = saved.map(img => ({
+      name: img.name, dataURL: img.dataURL || (img.versions && img.versions.url) || '', selected: !!img.selected, type: img.type
+    })).filter(img => img.name && img.dataURL);
+    imgSeq = uploadedImages.reduce((max, img) => {
+      const m = img.name.match(/^img_(\d+)/);
+      return m ? Math.max(max, parseInt(m[1], 10)) : max;
+    }, 0);
+    renderImageList(); updatePreview(); updateAIImageBar();
+  }
+}
+
+function init() {
+  editor = CodeMirror.fromTextArea($('code'), {
+    mode: 'javascript', theme: 'material-darker', lineNumbers: true, indentUnit: 2, tabSize: 2, lineWrapping: false, autofocus: false
+  });
+  editor.setSize('100%', '100%');
+  cmWrapper = editor.getWrapperElement();
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach(evt => { cmWrapper.addEventListener(evt, e => e.preventDefault(), { passive: false }); });
+  cmWrapper.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+  try { if (localStorage.getItem(WRAP_KEY) === '1') wrapEnabled = true; } catch (_) {}
+  editor.setOption('lineWrapping', wrapEnabled); updateWrapLabel();
+  try { const v = localStorage.getItem(AUTO_PREVIEW_KEY); autoPreviewEnabled = (v !== '0'); } catch (_) {}
+  updateAutoPreviewLabel();
+  const savedCode = loadDraft();
+  editor.setValue(savedCode != null ? savedCode : buildTemplate());
+  editor.on('change', () => {
+    clearTimeout(inputTimer);
+    inputTimer = setTimeout(() => { saveDraft(); schedulePreview(); }, 500);
+  });
+  try { const v = parseFloat(localStorage.getItem(SPLIT_KEY)); if (isFinite(v) && v > 0.1 && v < 0.9) splitRatio = v; } catch (_) {}
+  try { const bg = localStorage.getItem(BG_KEY); if (bg === 'checker' || bg === 'white' || bg === 'dark') previewBg = bg; } catch (_) {}
+  loadAIConfig(); updateSendState();
+  applySplit(); setPreviewBg(previewBg); updateRecordButton(); updatePreview(); blurEditor();
+  initImages();
+}
+
+init();
+
+})();
