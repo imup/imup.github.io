@@ -654,7 +654,7 @@ window.addEventListener('load', function() {
   var canvas = document.getElementById('myCanvas');
   paper.setup(canvas);
   
-  // [MODIFIED] 固定初始大小，不再随 iframe 大小实时重绘（交由外层 transform 处理）
+  // 固定初始大小，不再随 iframe 大小实时重绘（交由外层 transform 处理）
   paper.view.viewSize = new paper.Size(window.innerWidth, window.innerHeight);
 });
 `;
@@ -710,9 +710,32 @@ window.addEventListener('message', function (e) {
   } catch (_) {}
 });
 
-/* ===== [NEW] 手势接管：双指缩放 + 单指平移 ===== */
+/* ===== [FIX] 手势接管：加入 requestAnimationFrame 节流，合并高频事件 ===== */
 var _pinchState = null;
 var _panState = null;
+
+var _pendingPanDx = 0;
+var _pendingPanDy = 0;
+var _pendingPinch = null;
+var _rafPending = false;
+
+function _flushGestures() {
+  if (_pendingPinch) {
+    try { _realParent.postMessage(_pendingPinch, '*'); } catch(_) {}
+    _pendingPinch = null;
+  } else if (_pendingPanDx !== 0 || _pendingPanDy !== 0) {
+    try { _realParent.postMessage({ type: 'gesture-pan', dx: _pendingPanDx, dy: _pendingPanDy }, '*'); } catch(_) {}
+    _pendingPanDx = 0;
+    _pendingPanDy = 0;
+  }
+  _rafPending = false;
+}
+
+function _scheduleGestureFlush() {
+  if (_rafPending) return;
+  _rafPending = true;
+  requestAnimationFrame(_flushGestures);
+}
 
 function _dist(a, b) {
   var dx = a.clientX - b.clientX, dy = a.clientY - b.clientY;
@@ -726,8 +749,10 @@ document.addEventListener('touchstart', function (e) {
       cx: (e.touches[0].clientX + e.touches[1].clientX) / 2,
       cy: (e.touches[0].clientY + e.touches[1].clientY) / 2
     };
+    _panState = null;
   } else if (e.touches.length === 1) {
     _panState = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    _pinchState = null;
   }
 }, { passive: true, capture: true });
 
@@ -737,11 +762,16 @@ document.addEventListener('touchmove', function (e) {
     var cx = (e.touches[0].clientX + e.touches[1].clientX) / 2;
     var cy = (e.touches[0].clientY + e.touches[1].clientY) / 2;
     var scaleFactor = _pinchState.dist > 0 ? (dist / _pinchState.dist) : 1;
-    var dcx = cx - _pinchState.cx;
-    var dcy = cy - _pinchState.cy;
-    try {
-      _realParent.postMessage({ type: 'gesture-pinch', scaleFactor: scaleFactor, cx: cx, cy: cy, dcx: dcx, dcy: dcy }, '*');
-    } catch (_) {}
+    
+    _pendingPinch = {
+      type: 'gesture-pinch',
+      scaleFactor: scaleFactor,
+      cx: cx, cy: cy,
+      dcx: cx - _pinchState.cx,
+      dcy: cy - _pinchState.cy
+    };
+    _scheduleGestureFlush();
+    
     _pinchState.dist = dist;
     _pinchState.cx = cx;
     _pinchState.cy = cy;
@@ -749,20 +779,29 @@ document.addEventListener('touchmove', function (e) {
   } else if (e.touches.length === 1 && _panState) {
     var dx = e.touches[0].clientX - _panState.x;
     var dy = e.touches[0].clientY - _panState.y;
+    
+    _pendingPanDx += dx;
+    _pendingPanDy += dy;
+    _scheduleGestureFlush();
+    
     _panState.x = e.touches[0].clientX;
     _panState.y = e.touches[0].clientY;
-    try {
-      _realParent.postMessage({ type: 'gesture-pan', dx: dx, dy: dy }, '*');
-    } catch (_) {}
     e.preventDefault(); e.stopPropagation();
   }
 }, { passive: false, capture: true });
 
 document.addEventListener('touchend', function (e) {
   if (e.touches.length < 2) _pinchState = null;
-  if (e.touches.length === 0) _panState = null;
+  if (e.touches.length === 0) {
+    _panState = null;
+    _pinchState = null;
+    _flushGestures(); // 确保最后一次位置被应用
+  }
 }, { passive: true, capture: true });
-document.addEventListener('touchcancel', function () { _pinchState = null; _panState = null; }, { passive: true, capture: true });
+document.addEventListener('touchcancel', function () { 
+  _pinchState = null; _panState = null;
+  _flushGestures();
+}, { passive: true, capture: true });
 
 document.addEventListener('wheel', function (e) {
   if (e.ctrlKey || e.metaKey) {
@@ -837,25 +876,37 @@ function runCode() {
   btnRun.classList.add('spinning');
   setTimeout(() => btnRun.classList.remove('spinning'), 520);
 }
+
+/* ===== [FIX] 父页面加入 requestAnimationFrame 节流 ===== */
+let _stageNeedsUpdate = false;
+
 function applyStageTransform() {
-  previewStage.style.transform = `translate(${stagePanX}px, ${stagePanY}px) scale(${stageScale})`;
-  zoomResetBtn.textContent = Math.round(stageScale * 100) + '%';
+  if (_stageNeedsUpdate) return;
+  _stageNeedsUpdate = true;
+  requestAnimationFrame(() => {
+    previewStage.style.transform = `translate3d(${stagePanX}px, ${stagePanY}px, 0) scale(${stageScale})`;
+    zoomResetBtn.textContent = Math.round(stageScale * 100) + '%';
+    _stageNeedsUpdate = false;
+  });
 }
+
 function zoomAt(factor, localX, localY) {
-  const rect = previewWrap.getBoundingClientRect();
+  const W = previewWrap.clientWidth;
+  const H = previewWrap.clientHeight;
   const newScale = clamp(stageScale * factor, 0.25, 8);
   if (newScale === stageScale) return;
   const ratio = newScale / stageScale;
-  const relX = localX - rect.width / 2 - stagePanX;
-  const relY = localY - rect.height / 2 - stagePanY;
-  stagePanX = localX - rect.width / 2 - relX * ratio;
-  stagePanY = localY - rect.height / 2 - relY * ratio;
+  const relX = localX - W / 2 - stagePanX;
+  const relY = localY - H / 2 - stagePanY;
+  stagePanX = localX - W / 2 - relX * ratio;
+  stagePanY = localY - H / 2 - relY * ratio;
   stageScale = newScale;
   applyStageTransform();
 }
 function zoomByButton(factor) {
-  const rect = previewWrap.getBoundingClientRect();
-  zoomAt(factor, rect.width / 2, rect.height / 2);
+  const W = previewWrap.clientWidth;
+  const H = previewWrap.clientHeight;
+  zoomAt(factor, W / 2, H / 2);
 }
 function setPreviewBg(bg) {
   previewBg = bg;
@@ -1942,7 +1993,7 @@ window.addEventListener('message', e => {
   if (d.type === 'outside-click') { closeAllMenus(); blurActiveElement(); return; }
   if (d.type === 'p5-error') { showToast(d.message || 'Paper.js 加载失败'); return; }
   
-  /* ===== 手势操作处理 ===== */
+  /* ===== 手势操作处理（rAF 节流已在 iframe 中处理，此处直接累积状态） ===== */
   if (d.type === 'gesture-pinch') {
     const W = previewWrap.clientWidth;
     const H = previewWrap.clientHeight;
