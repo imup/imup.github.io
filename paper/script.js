@@ -1405,7 +1405,7 @@ exportConfirm.addEventListener('click', () => {
     const filename = timestampFilename('sketch', ext);
     const dataURL = tempCanvas.toDataURL(format, 0.9);
     const blob = dataURLToBlob(dataURL);
-    fallbackDownloadBlob(blob, filename);
+    shareOrDownload(blob, filename, () => {});
     exportImageModal.hidden = true;
   } catch (err) {
     if (err && err.name === 'SecurityError') showToast('画布被跨域资源污染，无法导出');
