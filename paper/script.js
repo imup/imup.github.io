@@ -100,19 +100,26 @@ let cmWrapper = null;
 let renderTimer = null;
 let inputTimer = 0;
 let toastTimer = null;
+
 let stageScale = 1;
+let stagePanX = 0;
+let stagePanY = 0;
+
 let splitRatio = 0.8;
 let lastEditorVisible = true;
 let previewBg = 'checker';
 let wrapEnabled = false;
 let autoPreviewEnabled = true;
+
 let isRecording = false;
 let pendingRecord = null;
+
 let uploadedImages = [];
 let imgSeq = 0;
 let importedAssets = [];
 let assetSeq = 0;
 let _imageJSONCache = { key: '', json: '{}' };
+
 let isManualRun = false;
 let pendingError = null;
 
@@ -647,20 +654,8 @@ window.addEventListener('load', function() {
   var canvas = document.getElementById('myCanvas');
   paper.setup(canvas);
   
-  function updateSize() {
-    if (window.paper && paper.view) {
-      paper.view.viewSize = new paper.Size(window.innerWidth, window.innerHeight);
-    }
-  }
-  
-  updateSize();
-  window.addEventListener('resize', updateSize);
-  
-  // 使用 ResizeObserver 解决父页面拖拽 splitter 实时调整预览区时画面不变的问题
-  if (window.ResizeObserver) {
-    var ro = new ResizeObserver(updateSize);
-    ro.observe(document.body);
-  }
+  // [MODIFIED] 固定初始大小，不再随 iframe 大小实时重绘（交由外层 transform 处理）
+  paper.view.viewSize = new paper.Size(window.innerWidth, window.innerHeight);
 });
 `;
 
@@ -712,18 +707,74 @@ window.addEventListener('message', function (e) {
   try { 
     if (cmd === 'record-start') { _startRecording(); } 
     else if (cmd === 'record-stop') { _stopRecording(); } 
-    else if (cmd === 'resize') {
-      if (window.paper && paper.view) {
-        paper.view.viewSize = new paper.Size(window.innerWidth, window.innerHeight);
-      }
-    }
   } catch (_) {}
 });
+
+/* ===== [NEW] 手势接管：双指缩放 + 单指平移 ===== */
+var _pinchState = null;
+var _panState = null;
+
+function _dist(a, b) {
+  var dx = a.clientX - b.clientX, dy = a.clientY - b.clientY;
+  return Math.sqrt(dx * dx + dy * dy);
+}
+
+document.addEventListener('touchstart', function (e) {
+  if (e.touches.length === 2) {
+    _pinchState = {
+      dist: _dist(e.touches[0], e.touches[1]),
+      cx: (e.touches[0].clientX + e.touches[1].clientX) / 2,
+      cy: (e.touches[0].clientY + e.touches[1].clientY) / 2
+    };
+  } else if (e.touches.length === 1) {
+    _panState = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  }
+}, { passive: true, capture: true });
+
+document.addEventListener('touchmove', function (e) {
+  if (e.touches.length === 2 && _pinchState) {
+    var dist = _dist(e.touches[0], e.touches[1]);
+    var cx = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+    var cy = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+    var scaleFactor = _pinchState.dist > 0 ? (dist / _pinchState.dist) : 1;
+    var dcx = cx - _pinchState.cx;
+    var dcy = cy - _pinchState.cy;
+    try {
+      _realParent.postMessage({ type: 'gesture-pinch', scaleFactor: scaleFactor, cx: cx, cy: cy, dcx: dcx, dcy: dcy }, '*');
+    } catch (_) {}
+    _pinchState.dist = dist;
+    _pinchState.cx = cx;
+    _pinchState.cy = cy;
+    e.preventDefault(); e.stopPropagation();
+  } else if (e.touches.length === 1 && _panState) {
+    var dx = e.touches[0].clientX - _panState.x;
+    var dy = e.touches[0].clientY - _panState.y;
+    _panState.x = e.touches[0].clientX;
+    _panState.y = e.touches[0].clientY;
+    try {
+      _realParent.postMessage({ type: 'gesture-pan', dx: dx, dy: dy }, '*');
+    } catch (_) {}
+    e.preventDefault(); e.stopPropagation();
+  }
+}, { passive: false, capture: true });
+
+document.addEventListener('touchend', function (e) {
+  if (e.touches.length < 2) _pinchState = null;
+  if (e.touches.length === 0) _panState = null;
+}, { passive: true, capture: true });
+document.addEventListener('touchcancel', function () { _pinchState = null; _panState = null; }, { passive: true, capture: true });
+
+document.addEventListener('wheel', function (e) {
+  if (e.ctrlKey || e.metaKey) {
+    e.preventDefault();
+    try { _realParent.postMessage({ type: 'gesture-wheel', deltaY: e.deltaY, x: e.clientX, y: e.clientY }, '*'); } catch (_) {}
+  }
+}, { passive: false, capture: true });
+
 document.addEventListener('pointerdown', function (e) { try { _realParent.postMessage({ type: 'outside-click' }, '*'); } catch (_) {} }, { passive: true, capture: true });
 ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (evt) {
   document.addEventListener(evt, function (e) { e.preventDefault(); }, { passive: false });
 });
-document.addEventListener('touchmove', function (e) { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
 document.addEventListener('dblclick', function (e) { e.preventDefault(); }, { passive: false });
 `;
 
@@ -787,14 +838,24 @@ function runCode() {
   setTimeout(() => btnRun.classList.remove('spinning'), 520);
 }
 function applyStageTransform() {
-  previewStage.style.transform = `scale(${stageScale})`;
+  previewStage.style.transform = `translate(${stagePanX}px, ${stagePanY}px) scale(${stageScale})`;
   zoomResetBtn.textContent = Math.round(stageScale * 100) + '%';
 }
-function zoomByButton(factor) {
+function zoomAt(factor, localX, localY) {
+  const rect = previewWrap.getBoundingClientRect();
   const newScale = clamp(stageScale * factor, 0.25, 8);
   if (newScale === stageScale) return;
+  const ratio = newScale / stageScale;
+  const relX = localX - rect.width / 2 - stagePanX;
+  const relY = localY - rect.height / 2 - stagePanY;
+  stagePanX = localX - rect.width / 2 - relX * ratio;
+  stagePanY = localY - rect.height / 2 - relY * ratio;
   stageScale = newScale;
   applyStageTransform();
+}
+function zoomByButton(factor) {
+  const rect = previewWrap.getBoundingClientRect();
+  zoomAt(factor, rect.width / 2, rect.height / 2);
 }
 function setPreviewBg(bg) {
   previewBg = bg;
@@ -1041,8 +1102,6 @@ function onSplitMove(e) {
   const totalH = appRect.height - splitterH;
   splitRatio = clamp((splitStartH + dy) / totalH, 0, 1);
   applySplit();
-  // [NEW] 拖拽时实时通知 iframe 刷新画布尺寸
-  postToIframe('resize');
 }
 function onSplitUp(e) {
   if (!splitDragging) return;
@@ -1405,7 +1464,7 @@ exportConfirm.addEventListener('click', () => {
     const filename = timestampFilename('sketch', ext);
     const dataURL = tempCanvas.toDataURL(format, 0.9);
     const blob = dataURLToBlob(dataURL);
-    fallbackDownloadBlob(blob, filename);
+    shareOrDownload(blob, filename, () => {});
     exportImageModal.hidden = true;
   } catch (err) {
     if (err && err.name === 'SecurityError') showToast('画布被跨域资源污染，无法导出');
@@ -1424,7 +1483,7 @@ btnSaveSVG.addEventListener('click', () => {
     const svgString = paper.project.exportSVG({ asString: true });
     const blob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
     const filename = timestampFilename('sketch', 'svg');
-    fallbackDownloadBlob(blob, filename);
+    shareOrDownload(blob, filename, () => {});
   } catch (err) {
     showToast('导出 SVG 失败：' + (err && err.message || '未知错误'));
   }
@@ -1860,7 +1919,12 @@ btnDiscardRecord.addEventListener('click', (e) => {
 bgBtns.forEach(btn => { btn.addEventListener('click', () => setPreviewBg(btn.dataset.bg)); });
 zoomInBtn.addEventListener('click', () => zoomByButton(1.25));
 zoomOutBtn.addEventListener('click', () => zoomByButton(1 / 1.25));
-zoomResetBtn.addEventListener('click', () => { stageScale = 1; applyStageTransform(); });
+zoomResetBtn.addEventListener('click', () => { 
+  stageScale = 1; 
+  stagePanX = 0;
+  stagePanY = 0;
+  applyStageTransform(); 
+});
 btnRun.addEventListener('click', runCode);
 
 document.addEventListener('keydown', (e) => {
@@ -1877,6 +1941,37 @@ window.addEventListener('message', e => {
   if (e.source !== previewEl.contentWindow) return;
   if (d.type === 'outside-click') { closeAllMenus(); blurActiveElement(); return; }
   if (d.type === 'p5-error') { showToast(d.message || 'Paper.js 加载失败'); return; }
+  
+  /* ===== 手势操作处理 ===== */
+  if (d.type === 'gesture-pinch') {
+    const W = previewWrap.clientWidth;
+    const H = previewWrap.clientHeight;
+    stagePanX += (d.dcx || 0) * stageScale;
+    stagePanY += (d.dcy || 0) * stageScale;
+    if (d.scaleFactor && d.scaleFactor !== 1) {
+      const px = W / 2 + stagePanX + (d.cx - W / 2) * stageScale;
+      const py = H / 2 + stagePanY + (d.cy - H / 2) * stageScale;
+      zoomAt(d.scaleFactor, px, py);
+    } else {
+      applyStageTransform();
+    }
+    return;
+  }
+  if (d.type === 'gesture-wheel') {
+    const W = previewWrap.clientWidth;
+    const H = previewWrap.clientHeight;
+    const px = W / 2 + stagePanX + (d.x - W / 2) * stageScale;
+    const py = H / 2 + stagePanY + (d.y - H / 2) * stageScale;
+    zoomAt(d.deltaY < 0 ? 1.1 : (1 / 1.1), px, py);
+    return;
+  }
+  if (d.type === 'gesture-pan') {
+    stagePanX += (d.dx || 0) * stageScale;
+    stagePanY += (d.dy || 0) * stageScale;
+    applyStageTransform();
+    return;
+  }
+
   if (d.type === 'code-error') {
     if (isManualRun) {
       pendingError = {
