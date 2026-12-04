@@ -2,8 +2,8 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content" />
-<title>SVG 编辑器 · AI 增强版</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<title>SVG 编辑器 - AI 增强版</title>
 <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -11,13 +11,14 @@
 <div class="app" id="appRoot">
   <section class="preview-wrap" id="previewWrap">
     <div class="preview-host" id="preview"></div>
+    <div class="badge" id="badge" hidden>800 × 600</div>
     
     <!-- 拖放遮罩 -->
     <div class="drop-overlay" id="dropOverlay" hidden>
       <div class="drop-overlay__text">松开以载入文件（SVG）</div>
     </div>
 
-    <!-- 右上角菜单 -->
+    <!-- 右上角预览菜单 -->
     <div class="preview-actions" id="previewActions">
       <button class="preview-menu-btn" id="btnPreviewMenu" type="button" title="更多" aria-haspopup="true" aria-expanded="false">⋯</button>
       <div class="dropdown" id="previewMenu" hidden>
@@ -32,57 +33,51 @@
 
     <!-- 左下角视图控制 -->
     <div class="view-controls">
-      <div class="bg-switcher" role="group" aria-label="预览背景">
-        <button class="bg-btn is-active" data-bg="checker" type="button" title="棋盘格"></button>
-        <button class="bg-btn" data-bg="white" type="button" title="白色"></button>
-        <button class="bg-btn" data-bg="dark" type="button" title="深色"></button>
+      <div class="bg-switcher">
+        <button class="bg-btn is-active" data-bg="checker" title="棋盘格"></button>
+        <button class="bg-btn" data-bg="white" title="白色"></button>
+        <button class="bg-btn" data-bg="dark" title="深色"></button>
       </div>
-      <span class="sep"></span>
+      <span class="view-sep"></span>
       <button class="icon-btn" id="btnRotate90" title="旋转 90 度">↻</button>
       <button class="icon-btn" id="btnRotateReset" title="重置旋转">⤺</button>
-      <span class="sep"></span>
+      <span class="view-sep"></span>
       <button class="icon-btn" id="zoomOut" title="缩小">−</button>
-      <button class="icon-btn text-btn" id="zoomReset" title="重置视图">100%</button>
+      <button class="icon-btn text-btn" id="zoomReset" title="重置">100%</button>
       <button class="icon-btn" id="zoomIn" title="放大">+</button>
     </div>
   </section>
 
   <div class="splitter" id="splitter">
     <div class="tool-group tool-group--left">
-      <!-- 左侧菜单 -->
-      <button class="tool-btn menu-btn" id="btnMenuLeft" type="button" title="资源菜单" aria-haspopup="true" aria-expanded="false">⋯</button>
-      <div class="dropdown" id="menuLeft" hidden>
-        <button class="menu__item" id="btnUploadImage" type="button">上传图片资源</button>
-        <div class="img-list" id="imgList" hidden></div>
-      </div>
+      <button class="tool-btn" id="btnUndo" title="撤销">↶</button>
+      <button class="tool-btn" id="btnRedo" title="重做">↷</button>
+      <button class="tool-btn" id="btnFind" title="查找">🔍</button>
     </div>
     
-    <input type="file" id="imageInput" accept="image/*" multiple hidden>
-    <input type="file" id="fileInput" accept=".svg,image/svg+xml" hidden>
-    <input type="file" id="svgInput" accept=".svg" hidden>
-
-    <!-- 拖拽把手 -->
     <div class="tool-center">
-      <div class="splitter-grip" id="splitterGrip" title="拖动调整布局 · 双击恢复默认"></div>
-      <button class="tool-btn anim-btn" id="btnRun" type="button" title="运行代码">
-        <svg viewBox="0 0 24 24" width="16" height="16">
-          <path d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.73 10.06l-1.95-.5A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z" fill="currentColor"/>
-        </svg>
-      </button>
+      <div class="tool-grip splitter-grip" id="splitterGrip"></div>
+      <button class="tool-btn run-btn" id="btnRun" title="运行代码">▶</button>
     </div>
-
+    
     <div class="tool-group tool-group--right">
-      <button class="tool-btn ai-btn" id="btnAI" type="button" title="AI 助手">
-        <svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 3L13.8 9.2L20 11L13.8 12.8L12 19L10.2 12.8L4 11L10.2 9.2L12 3Z" fill="currentColor"/></svg>
-      </button>
-      <button class="tool-btn menu-btn" id="btnEditorMenu" type="button" title="编辑器菜单" aria-haspopup="true" aria-expanded="false">⋯</button>
+      <!-- 左侧菜单改为资源菜单 -->
+      <button class="tool-btn" id="btnMenuLeft" title="资源">🖼️</button>
+      <div class="dropdown" id="menuLeft" hidden>
+        <button id="btnUploadImage">上传图片资源</button>
+        <div class="img-list" id="imgList" hidden></div>
+      </div>
+      <input type="file" id="imageInput" accept="image/*" multiple hidden>
+      
+      <button class="tool-btn ai-btn" id="btnAI" title="AI 助手">✦</button>
+      
+      <button class="tool-btn" id="btnEditorMenu" title="菜单" aria-haspopup="true" aria-expanded="false">⋯</button>
       <div class="dropdown" id="editorMenu" hidden>
         <button id="btnFormat">格式化代码</button>
-        <button id="btnFind">查找替换</button>
         <div class="sep"></div>
-        <button id="menuWrap" role="menuitemcheckbox">自动换行</button>
-        <button id="menuHighlightLine" role="menuitemcheckbox" aria-checked="true">高亮当前行</button>
-        <button id="menuAutoIndent" role="menuitemcheckbox" aria-checked="true">自动缩进</button>
+        <button id="menuWrap">自动换行</button>
+        <button id="menuHighlightLine" aria-checked="true">高亮当前行</button>
+        <button id="menuAutoIndent" aria-checked="true">自动缩进</button>
         <div class="sep"></div>
         <button id="menuHistory">历史版本</button>
         <button id="menuResetExample">恢复示例</button>
@@ -115,27 +110,26 @@
       </div>
     </div>
 
-    <!-- 查找替换面板 -->
+    <!-- 查找面板 -->
     <div class="find-panel" id="findPanel" hidden>
       <input type="text" id="findInput" placeholder="查找" />
       <input type="text" id="replaceInput" placeholder="替换为" />
-      <button id="findPrev" title="上一个">↑</button>
-      <button id="findNext" title="下一个">↓</button>
+      <button id="findPrev">↑</button>
+      <button id="findNext">↓</button>
       <button id="findReplace">替换</button>
-      <button id="findReplaceAll">全部替换</button>
+      <button id="findReplaceAll">全部</button>
       <button id="findClose">×</button>
     </div>
   </section>
 </div>
 
-<!-- 警告条 -->
+<!-- 警告 / 全局文件输入 -->
 <div class="warning-bar" id="warningBar" hidden>
   <span id="warningText"></span>
   <button id="warningClose">×</button>
 </div>
-
-<!-- Toast -->
 <div class="toast" id="toast"></div>
+<input type="file" id="fileInput" accept=".svg,image/svg+xml" hidden>
 
 <!-- 导出弹窗 -->
 <div class="modal-mask" id="modalMask" hidden>
@@ -157,6 +151,7 @@
     <div class="modal-row" id="viewBoxRow">
       <label><input type="checkbox" id="exportScaleViewBox"> 缩放 viewBox</label>
     </div>
+    <p id="exportHint" class="hint" hidden></p>
     <div class="modal-actions">
       <button id="exportCancel">取消</button>
       <button id="exportConfirm">导出</button>
@@ -170,7 +165,7 @@
     <h2 class="modal-title">历史版本</h2>
     <div class="history-list" id="historyList"></div>
     <div class="modal-actions">
-      <button id="historyClear" style="color:red">清空</button>
+      <button id="historyClear" class="danger">清空</button>
       <button id="historyClose">关闭</button>
     </div>
   </div>
@@ -190,7 +185,7 @@
       <div id="aiModalTestResultRow" hidden><span id="aiModalTestResult"></span></div>
     </div>
     <div class="modal-actions" style="justify-content: flex-start;">
-      <button id="aiModalDelete" class="danger" hidden>删除配置</button>
+      <button id="aiModalDelete" class="danger" hidden>删除</button>
       <button id="aiModalTest" disabled>测试连接</button>
       <div style="flex:1"></div>
       <button id="aiModalCancel">取消</button>
@@ -202,7 +197,7 @@
 <!-- 错误修复弹窗 -->
 <div class="modal-mask" id="errorModal" hidden>
   <div class="modal">
-    <h2 class="modal-title" style="color:red">⚠️ 运行报错</h2>
+    <h2 class="modal-title" style="color:#dc2626">⚠️ 运行报错</h2>
     <p id="errorModalText" style="max-height:150px; overflow-y:auto;"></p>
     <div class="modal-actions">
       <button id="errorModalCancel">取消</button>
