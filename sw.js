@@ -1,5 +1,5 @@
 var CACHE_VERSION = "1.0";
-var CACHE_NAME = "randomArt-v" + CACHE_VERSION;
+var CACHE_NAME = "SVG-v" + CACHE_VERSION;
 var PRECACHE_URLS = [
   "./",
   "./index.html",
