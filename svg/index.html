@@ -23,7 +23,7 @@ body{
   position:relative;flex:80 1 0;min-height:80px;
   background:#fff;overflow:hidden;
   touch-action:none;user-select:none;-webkit-user-select:none;
-  -webkit-touch-callout:none; /* 【新增】禁止长按菜单 */
+  -webkit-touch-callout:none;
 }
 .preview{width:100%;height:100%;}
 
@@ -266,7 +266,7 @@ body{
   caret-color:#60a5fa;resize:none;outline:0;
   -webkit-appearance:none;appearance:none;z-index:2;
   scrollbar-gutter:stable;
-  touch-action:pan-x pan-y; /* 【新增】禁止 pinch-zoom，允许滚动 */
+  touch-action:pan-x pan-y;
 }
 .code-input::placeholder{color:#475569;-webkit-text-fill-color:#475569;opacity:1;}
 .code-input::selection{background:rgba(96,165,250,.30);color:transparent;-webkit-text-fill-color:transparent;}
@@ -500,7 +500,6 @@ body{
   .tool-grip.is-snap-preview::before,
   .tool-grip.is-snap-code::before{width:44px;}
 
-  /* 【改】--ed-size 从 15px → 16px，规避 iOS 聚焦自动放大 */
   .editor{--ed-size:16px;--ed-lh:1.45;--ed-py:11px;--ed-px:13px;}
   .gutter{padding-left:6px;padding-right:5px;}
 
@@ -795,19 +794,120 @@ body{
 
 const $ = id => document.getElementById(id);
 
-const MAX_SIDE = 4096;
-const DRAFT_KEY = 'svg-editor.draft.v1';
-const DRAFT_ASSETS_KEY = 'svg-editor.assets.v1';
-const MAX_FILE_SIZE = 5 * 1024 * 1024;
+/* ============================================================
+ * 【优化】集中管理关键常量，避免魔法数字散落
+ * ============================================================ */
+const CONFIG = {
+  MAX_SIDE: 4096,
+  MAX_FILE_SIZE: 5 * 1024 * 1024,
+  MAX_CANVAS_PIXELS: 16700000,   // iOS Safari 单 canvas 面积上限
+  PERF_LINE_THRESHOLD: 3000,
+  PREVIEW_DELAY: 320,            // 【优化】250 → 320，减少快速打字时的渲染次数
+  PREVIEW_DELAY_PERF: 800,
+  SNAPSHOT_MERGE_MS: 400,
+  SNAPSHOT_BIG_CHANGE: 100,      // 【新增】字符变化量超过此值时不合并撤销
+  IMG_COMPRESS_MAX: 1024,
+  BASE64_INLINE_THRESHOLD: 500,
+  INCREMENTAL_MIN_LINES: 200,    // 【新增】启用增量高亮的最小总行数
+  INCREMENTAL_MAX_CHANGED: 5,    // 【新增】允许增量的最大变更行数
+  OBSERVE_LINE_LIMIT: 500,
+};
 
+const DRAFT_KEY = 'svg-editor.draft.v1';
+const DRAFT_ASSETS_KEY = 'svg-editor.assets.v1'; // 保留用于旧版兼容
+const ASSET_DB_NAME = 'svg-editor-assets';
+const ASSET_DB_VERSION = 1;
+const ASSET_STORE = 'assets';
+
+/* ============================================================
+ * 【修复】资源存储：内存 Map + IndexedDB（持久化）+ 版本号
+ * 原实现把 assets 全部塞进 localStorage，会因配额限制丢草稿。
+ * 现改为：code 走 localStorage，assets 走 IndexedDB。
+ * ============================================================ */
 const imageAssets = new Map();
+let _assetsVersion = 0;
+function assetSet(k, v) { imageAssets.set(k, v); _assetsVersion++; }
+function assetClear() { imageAssets.clear(); _assetsVersion++; }
+
+/* 【优化】resolveAssets 由 O(assets×len) 改进为正则一次性替换 */
 function resolveAssets(code) {
-  if (!code || !code.includes('asset://')) return code;
-  let res = code;
-  for (const [id, base64] of imageAssets) {
-    res = res.split(id).join(base64);
+  if (!code || code.indexOf('asset://') === -1) return code;
+  return code.replace(/asset:\/\/[\w-]+/g, m => imageAssets.get(m) || m);
+}
+
+/* 【新增】校验草稿中的 asset 是否齐全，缺失时提示 */
+function verifyAssets(code) {
+  const missing = [];
+  const matches = code.match(/asset:\/\/[\w-]+/g);
+  if (!matches) return missing;
+  for (const id of new Set(matches)) {
+    if (!imageAssets.has(id)) missing.push(id);
   }
-  return res;
+  return missing;
+}
+
+function openAssetDB() {
+  return new Promise((resolve, reject) => {
+    if (!window.indexedDB) return reject(new Error('IndexedDB unavailable'));
+    const req = indexedDB.open(ASSET_DB_NAME, ASSET_DB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(ASSET_STORE)) db.createObjectStore(ASSET_STORE);
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function saveAssetsToIDB() {
+  try {
+    const db = await openAssetDB();
+    const tx = db.transaction(ASSET_STORE, 'readwrite');
+    const store = tx.objectStore(ASSET_STORE);
+    store.clear();
+    for (const [k, v] of imageAssets) store.put(v, k);
+    await new Promise((res, rej) => {
+      tx.oncomplete = res;
+      tx.onerror = () => rej(tx.error || new Error('IDB tx error'));
+    });
+    db.close();
+    return true;
+  } catch (_) { return false; }
+}
+async function loadAssetsFromIDB() {
+  const map = new Map();
+  try {
+    const db = await openAssetDB();
+    const tx = db.transaction(ASSET_STORE, 'readonly');
+    const store = tx.objectStore(ASSET_STORE);
+    await new Promise((res, rej) => {
+      const keysReq = store.getAllKeys();
+      const valsReq = store.getAll();
+      valsReq.onsuccess = () => {
+        keysReq.onsuccess = () => {
+          const keys = keysReq.result || [];
+          const vals = valsReq.result || [];
+          for (let i = 0; i < keys.length; i++) map.set(keys[i], vals[i]);
+          res();
+        };
+      };
+      valsReq.onerror = () => rej(valsReq.error);
+      keysReq.onerror = () => rej(keysReq.error);
+    });
+    db.close();
+  } catch (_) {}
+  return map;
+}
+async function clearAssetsFromIDB() {
+  try {
+    const db = await openAssetDB();
+    const tx = db.transaction(ASSET_STORE, 'readwrite');
+    tx.objectStore(ASSET_STORE).clear();
+    await new Promise((res, rej) => {
+      tx.oncomplete = res;
+      tx.onerror = () => rej(tx.error || new Error('IDB tx error'));
+    });
+    db.close();
+  } catch (_) {}
 }
 
 const appEl         = $('appRoot');
@@ -888,6 +988,7 @@ const imgCancel       = $('imgCancel');
 const imgConfirm      = $('imgConfirm');
 
 let currentSvg   = null;
+let currentSize  = null;  // 【优化】缓存 SVG 尺寸，避免缩放时重复 getSize
 let lastGoodCode = null;
 let renderTimer  = null;
 let toastTimer   = null;
@@ -908,7 +1009,6 @@ let splitRatio = 0.8;
 let highlightCurrentLineEnabled = true;
 let isFitMode = true;
 
-let insertImgFile = null;
 let insertImgDataUrl = '';
 let insertImgNaturalW = 0;
 let insertImgNaturalH = 0;
@@ -998,21 +1098,55 @@ function extractErrorLine(text) {
   if (m) return { line: parseInt(m[1], 10) };
   return null;
 }
+
+/* ============================================================
+ * 【安全加固】sanitize：
+ *   1) 移除 on* 事件属性
+ *   2) 移除 javascript: / vbscript: 协议
+ *   3) data: 只允许位图类型（png/jpeg/webp/gif），拒绝 svg+xml、html 等
+ *   4) style 属性/标签中的 url(javascript:) 与 expression() 清除
+ * ============================================================ */
+const SAFE_DATA_MIME = /^data:image\/(?:png|jpeg|jpg|webp|gif)[;,]?/i;
 function sanitize(root) {
-  const DANGEROUS = new Set(['script', 'iframe', 'object', 'embed', 'meta', 'link']);
+  const DANGEROUS_TAGS = new Set(['script', 'iframe', 'object', 'embed', 'meta', 'link']);
   const nodes = [root, ...Array.from(root.querySelectorAll('*'))];
   const toRemove = [];
   nodes.forEach(el => {
     const tag = (el.nodeName || '').toLowerCase();
-    if (DANGEROUS.has(tag)) { toRemove.push(el); return; }
+    if (DANGEROUS_TAGS.has(tag)) { toRemove.push(el); return; }
     if (!el.attributes) return;
     Array.from(el.attributes).forEach(attr => {
       const name = attr.name.toLowerCase();
-      const value = (attr.value || '').trim().toLowerCase();
-      if (name.startsWith('on')) el.removeAttribute(attr.name);
-      else if ((name === 'href' || name === 'xlink:href' || name === 'src') && value.startsWith('javascript:'))
-        el.removeAttribute(attr.name);
+      const value = (attr.value || '').trim();
+      const lowValue = value.toLowerCase();
+      if (name.startsWith('on')) { el.removeAttribute(attr.name); return; }
+      if (name === 'style') {
+        if (/url\s*\(\s*['"]?\s*(?:javascript|vbscript|data:text\/html)/i.test(value)
+            || /expression\s*\(/i.test(value)) {
+          el.removeAttribute(attr.name);
+        }
+        return;
+      }
+      if (name === 'href' || name === 'xlink:href' || name === 'src') {
+        if (lowValue.startsWith('javascript:') || lowValue.startsWith('vbscript:')) {
+          el.removeAttribute(attr.name); return;
+        }
+        if (lowValue.startsWith('data:') && !SAFE_DATA_MIME.test(value)) {
+          el.removeAttribute(attr.name); return;
+        }
+      }
     });
+  });
+  root.querySelectorAll('style').forEach(styleEl => {
+    let css = styleEl.textContent || '';
+    if (/url\s*\(\s*['"]?\s*(?:javascript|vbscript|data:text\/html)/i.test(css)
+        || /expression\s*\(/i.test(css) || /@import/i.test(css)) {
+      css = css
+        .replace(/url\s*\(\s*['"]?\s*(?:javascript|vbscript|data:text\/html)[^)]*\)/gi, 'none')
+        .replace(/expression\s*\([^)]*\)/gi, 'none')
+        .replace(/@import[^;]*;/gi, '');
+      styleEl.textContent = css;
+    }
   });
   toRemove.forEach(el => { try { el.remove(); } catch(_) {} });
 }
@@ -1030,13 +1164,13 @@ function ensureNamespaces(root) {
   if (usesXlink && !root.getAttribute('xmlns:xlink'))
     root.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink');
 }
-const RESOURCE_TAGS = ['image', 'use', 'feimage'];
+const RESOURCE_TAGS = new Set(['image', 'use', 'feimage']); // 【优化】Set
 function detectExternalRefs(root) {
   const refs = [];
   const nodes = [root, ...Array.from(root.querySelectorAll('*'))];
   for (const el of nodes) {
     const tag = el.nodeName.toLowerCase();
-    if (!RESOURCE_TAGS.includes(tag)) continue;
+    if (!RESOURCE_TAGS.has(tag)) continue;
     const href = el.getAttribute('href') || el.getAttribute('xlink:href');
     if (!href) continue;
     const v = href.trim();
@@ -1146,19 +1280,20 @@ class DomRenderer {
 }
 
 /* ============================================================
- * 【修复】SVG 内嵌图片（<image href="data:...">）在 canvas 导出时
- * 可能因位图未解码完成导致 PNG 空白。
- * 解决方案：
- *   1) 预加载 markup 中所有 data:image 位图并 decode()
- *   2) 等待 SVG 自身 img.decode()
- *   3) 额外等两帧 rAF 作为兜底（兼容 iOS Safari）
+ * 【优化】canvas 复用，减少大文件导出时的创建/回收压力
  * ============================================================ */
+let _exportCanvas = null;
+function getExportCanvas() {
+  if (!_exportCanvas) _exportCanvas = document.createElement('canvas');
+  return _exportCanvas;
+}
+
 async function canvas2dExportBlob(markup, width, height, format, whiteBg) {
   const isJpg = format === 'jpg';
   const needWhite = isJpg || whiteBg;
   const mime = isJpg ? 'image/jpeg' : `image/${format}`;
   const quality = (format === 'png') ? undefined : 0.92;
-  const canvas = document.createElement('canvas');
+  const canvas = getExportCanvas();
   canvas.width = width; canvas.height = height;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('无法创建 canvas 上下文');
@@ -1166,29 +1301,27 @@ async function canvas2dExportBlob(markup, width, height, format, whiteBg) {
   const blobUrl = URL.createObjectURL(new Blob([markup], { type: 'image/svg+xml' }));
   const img = new Image();
   try {
-    /* 【新增】1) 预解码所有内嵌 data:image 位图 */
+    /* 【修复】预解码内嵌位图，避免 PNG 空白 */
     const dataUrls = Array.from(markup.matchAll(/data:image\/[^"'\s)]+/g)).map(m => m[0]);
     if (dataUrls.length) {
       await Promise.all(dataUrls.map(u => new Promise(res => {
         const im = new Image();
         im.onload = () => { im.decode ? im.decode().then(res, res) : res(); };
-        im.onerror = res; /* 单张失败不阻断整体 */
+        im.onerror = res;
         im.src = u;
       })));
     }
 
-    /* 加载 SVG 本体 */
     await new Promise((resolve, reject) => {
       img.onload = () => resolve();
       img.onerror = () => reject(new Error('SVG 无法渲染为图像，可能引用了外部资源'));
       img.src = blobUrl;
     });
 
-    /* 【新增】2) 等待 SVG 解码完成 */
+    /* 【修复】等待 SVG 解码 + 双 rAF 兜底，兼容 iOS Safari */
     if (typeof img.decode === 'function') {
       try { await img.decode(); } catch(_) {}
     }
-    /* 【新增】3) 双 rAF 兜底 + 超时保护 */
     await new Promise(r => {
       let done = false;
       const finish = () => { if (!done) { done = true; r(); } };
@@ -1203,6 +1336,8 @@ async function canvas2dExportBlob(markup, width, height, format, whiteBg) {
   } finally { URL.revokeObjectURL(blobUrl); }
   const blob = await new Promise(res => canvas.toBlob(res, mime, quality));
   if (!blob) throw new Error('图像生成失败');
+  /* 【优化】大画布导出后主动释放显存 */
+  if (width * height > 4000000) { canvas.width = 0; canvas.height = 0; }
   return blob;
 }
 
@@ -1212,12 +1347,12 @@ function applyPreviewTransform() {
   if (!currentSvg) return;
   const s = previewScale;
   canvasEl.style.transformOrigin = 'center center';
-  canvasEl.style.transform = `translate(calc(-50% + ${previewPanX}px), calc(-50% + ${previewPanY}px)) scale(${s})`;
+  canvasEl.style.transform = `translate3d(calc(-50% + ${previewPanX}px), calc(-50% + ${previewPanY}px), 0) scale(${s})`;
   zoomLabel.textContent = Math.round(s * 100) + '%';
 }
 function fitToView() {
-  if (!currentSvg) return;
-  const size = getSize(currentSvg);
+  if (!currentSvg || !currentSize) return;
+  const size = currentSize;
   const rect = getPreviewRect();
   const pad = 40;
   const s = Math.min((rect.width - pad) / size.width, (rect.height - pad) / size.height, 1);
@@ -1239,7 +1374,7 @@ function updateBadge(width, height) {
 async function renderPreview() {
   const code = codeEl.value;
   if (!code.trim()) {
-    currentSvg = null; lastGoodCode = null;
+    currentSvg = null; lastGoodCode = null; currentSize = null;
     domRenderer.destroy();
     showError(''); hideWarning();
     badge.hidden = true;
@@ -1272,6 +1407,7 @@ async function renderPreview() {
     showWarning(`检测到外部引用：${shown}${more}，导出 PNG 可能失败`);
   } else { hideWarning(); }
   const size = getSize(svg);
+  currentSize = size; // 【优化】缓存尺寸
   try {
     await domRenderer.mount(canvasEl, svg, size);
   } catch (err) {
@@ -1291,15 +1427,14 @@ function locateErrorInEditor(msg) {
   const lines = codeEl.value.split('\n');
   let offset = 0;
   for (let i = 0; i < lineNo - 1 && i < lines.length; i++) offset += lines[i].length + 1;
-  const lineHeight = parseFloat(getComputedStyle(codeEl).lineHeight) || 20;
-  const padTop = parseFloat(getComputedStyle(codeEl).paddingTop) || 0;
-  codeEl.scrollTop = Math.max(0, (lineNo - 2) * lineHeight - codeEl.clientHeight / 3 + padTop);
+  const metrics = getLineMetrics();
+  codeEl.scrollTop = Math.max(0, (lineNo - 2) * metrics.lineHeight - codeEl.clientHeight / 3 + metrics.padTop);
   syncScroll();
   try { codeEl.setSelectionRange(offset, offset + (lines[lineNo - 1] || '').length); } catch(_) {}
 }
 function schedulePreviewRender() {
   clearTimeout(renderTimer);
-  const delay = isPerfMode ? 800 : 250;
+  const delay = isPerfMode ? CONFIG.PREVIEW_DELAY_PERF : CONFIG.PREVIEW_DELAY;
   renderTimer = setTimeout(renderPreview, delay);
 }
 function isIOSLike() {
@@ -1365,10 +1500,9 @@ async function exportImage(width, height, format, whiteBg, scaleViewBox) {
 }
 function openExportModal(format) {
   if (!currentSvg) return;
-  /* 【新增】打开弹窗前主动失焦，避免键盘遮挡 */
   if (document.activeElement === codeEl) codeEl.blur();
 
-  const size = getSize(currentSvg);
+  const size = currentSize || getSize(currentSvg);
   const ow = Math.round(size.width), oh = Math.round(size.height);
   exportState = { mode: format, originWidth: ow, originHeight: oh, lockRatio: true, hasViewBox: !!currentSvg.getAttribute('viewBox') };
   modalTitle.textContent = format === 'svg' ? '导出 SVG' : '导出图片';
@@ -1388,12 +1522,12 @@ function openExportModal(format) {
 
   formatScaleRow.hidden = isSvg;
   exportScale.value = '1';
-  
+
   Array.from(exportScale.options).forEach(opt => {
     const scale = parseInt(opt.value, 10);
-    opt.disabled = (ow * scale > MAX_SIDE) || (oh * scale > MAX_SIDE);
+    opt.disabled = (ow * scale > CONFIG.MAX_SIDE) || (oh * scale > CONFIG.MAX_SIDE);
   });
-  
+
   if (!isSvg && format === 'png') exportFormat.value = 'png';
   const isJpg = !isSvg && exportFormat.value === 'jpg';
   bgRow.hidden = isSvg || isJpg;
@@ -1401,7 +1535,7 @@ function openExportModal(format) {
   viewBoxRow.hidden = !(exportState.hasViewBox && !isSvg);
   exportScaleViewBox.checked = false;
   exportConfirm.textContent = isIOSLike() ? '保存 / 分享' : '导出';
-  modalSubtitle.textContent = isIOSLike() ? '设置尺寸后点击保存，在系统分享面板中选择“存储到照片”或“存储到文件”' : (isSvg ? '设置输出尺寸，点击导出即可保存' : '选择格式与尺寸，点击导出即可保存');
+  modalSubtitle.textContent = isIOSLike() ? '设置尺寸后点击保存，在系统分享面板中选择"存储到照片"或"存储到文件"' : (isSvg ? '设置输出尺寸，点击导出即可保存' : '选择格式与尺寸，点击导出即可保存');
   modalMask.hidden = false;
   if (window.matchMedia('(hover: hover)').matches) { exportWInput.focus(); exportWInput.select(); }
 }
@@ -1427,8 +1561,15 @@ function confirmExport() {
   const w = parseInt(exportWInput.value, 10);
   const h = parseInt(exportHInput.value, 10);
   if (!w || !h || w <= 0 || h <= 0 || !isFinite(w) || !isFinite(h)) { showToast('请输入有效的宽度和高度'); return; }
-  if (w > MAX_SIDE || h > MAX_SIDE) { showToast(`单边尺寸不能超过 ${MAX_SIDE}px`); return; }
+  if (w > CONFIG.MAX_SIDE || h > CONFIG.MAX_SIDE) { showToast(`单边尺寸不能超过 ${CONFIG.MAX_SIDE}px`); return; }
   const mode = exportState.mode;
+  if (mode !== 'svg') {
+    /* 【修复】画布面积上限校验，避免 iOS 静默生成空白图 */
+    if (w * h > CONFIG.MAX_CANVAS_PIXELS) {
+      showToast(`画布面积 ${w}×${h} 超出浏览器上限，请降低尺寸或倍数`);
+      return;
+    }
+  }
   const format = mode === 'svg' ? 'svg' : exportFormat.value;
   const isJpg = format === 'jpg';
   const whiteBg = isJpg || exportWhiteBg.checked;
@@ -1577,7 +1718,9 @@ function renderGutter(lineCount) {
   gutterEl.style.minWidth = `calc(${digits}ch + 18px)`;
 }
 
+/* 【优化】行监听用 Set 增量管理，避免每次全量 disconnect/observe */
 let lineResizeObserver = null;
+const observedLineEls = new Set();
 function observeLinesForWrap() {
   if (!lineResizeObserver) {
     lineResizeObserver = new ResizeObserver(entries => {
@@ -1592,13 +1735,34 @@ function observeLinesForWrap() {
       }
     });
   }
-  lineResizeObserver.disconnect();
-  if (!isWrapMode) return;
+  if (!isWrapMode) {
+    if (observedLineEls.size > 0) {
+      for (const el of observedLineEls) lineResizeObserver.unobserve(el);
+      observedLineEls.clear();
+    }
+    return;
+  }
   const els = highlightCode.querySelectorAll('.line');
-  if (els.length > 500) return;
+  if (els.length > CONFIG.OBSERVE_LINE_LIMIT) {
+    if (observedLineEls.size > 0) {
+      for (const el of observedLineEls) lineResizeObserver.unobserve(el);
+      observedLineEls.clear();
+    }
+    return;
+  }
+  const currentSet = new Set(els);
+  for (const el of observedLineEls) {
+    if (!currentSet.has(el)) {
+      lineResizeObserver.unobserve(el);
+      observedLineEls.delete(el);
+    }
+  }
   els.forEach((el, i) => {
     el.dataset.idx = String(i);
-    lineResizeObserver.observe(el);
+    if (!observedLineEls.has(el)) {
+      lineResizeObserver.observe(el);
+      observedLineEls.add(el);
+    }
   });
 }
 
@@ -1650,27 +1814,139 @@ function updateCurrentLineHighlight() {
   currentLineEl = target;
 }
 
+/* ============================================================
+ * 【优化】增量高亮辅助函数
+ * ============================================================ */
+let _lineMetrics = null;
+function getLineMetrics() {
+  if (!_lineMetrics) {
+    const cs = getComputedStyle(codeEl);
+    _lineMetrics = {
+      lineHeight: parseFloat(cs.lineHeight) || 20,
+      padTop: parseFloat(cs.paddingTop) || 0,
+    };
+  }
+  return _lineMetrics;
+}
+
+function findChangedLineRange(oldCode, newCode) {
+  if (oldCode === newCode) return null;
+  const oldLen = oldCode.length, newLen = newCode.length;
+  let start = 0;
+  const maxStart = Math.min(oldLen, newLen);
+  while (start < maxStart && oldCode.charCodeAt(start) === newCode.charCodeAt(start)) start++;
+  let endOld = oldLen, endNew = newLen;
+  while (endOld > start && endNew > start && oldCode.charCodeAt(endOld - 1) === newCode.charCodeAt(endNew - 1)) {
+    endOld--; endNew--;
+  }
+  return {
+    startLine: countLinesAt(newCode, start),
+    endLine: countLinesAt(newCode, endNew),
+    start, endOld, endNew,
+  };
+}
+function countLinesAt(str, offset) {
+  let n = 1, idx = 0;
+  while (true) {
+    idx = str.indexOf('\n', idx);
+    if (idx === -1 || idx >= offset) break;
+    n++; idx++;
+  }
+  return n;
+}
+function getLineEndOffset(str, lineNo) {
+  let idx = 0, cur = 1;
+  while (cur < lineNo) {
+    idx = str.indexOf('\n', idx);
+    if (idx === -1) return str.length;
+    idx++; cur++;
+  }
+  const e = str.indexOf('\n', idx);
+  return e === -1 ? str.length : e;
+}
+/* 扫描到 offset 位置，检查是否处于 tag/注释/CDATA/PI/引号内 */
+function isSafePosition(code, offset) {
+  let i = 0, inTag = false, inComment = false, inCData = false, inPI = false, quote = null;
+  while (i < offset) {
+    if (inComment) { const e = code.indexOf('-->', i); if (e === -1 || e + 3 > offset) return false; i = e + 3; inComment = false; continue; }
+    if (inCData) { const e = code.indexOf(']]>', i); if (e === -1 || e + 3 > offset) return false; i = e + 3; inCData = false; continue; }
+    if (inPI) { const e = code.indexOf('?>', i); if (e === -1 || e + 2 > offset) return false; i = e + 2; inPI = false; continue; }
+    if (inTag) {
+      if (quote) { if (code[i] === quote) quote = null; }
+      else if (code[i] === '"' || code[i] === "'") quote = code[i];
+      else if (code[i] === '>') inTag = false;
+      i++; continue;
+    }
+    if (code.startsWith('<!--', i)) { inComment = true; i += 4; continue; }
+    if (code.startsWith('<![CDATA[', i)) { inCData = true; i += 9; continue; }
+    if (code.startsWith('<?', i)) { inPI = true; i += 2; continue; }
+    if (code[i] === '<') { inTag = true; i++; continue; }
+    i++;
+  }
+  return !inTag && !inComment && !inCData && !inPI && !quote;
+}
+
+let lastRenderedCode = '';
 function renderEditor() {
   const code = codeEl.value;
+
+  const prevCode = lastRenderedCode;
   const lineCount = code.split('\n').length;
   renderGutter(lineCount);
 
-  if (lineCount > 3000) {
+  if (lineCount > CONFIG.PERF_LINE_THRESHOLD) {
     isPerfMode = true;
     highlightCode.textContent = code;
     lineNodes = [];
     lastLineHtmls = [];
+    lastRenderedCode = code;
     observeLinesForWrap();
     syncScroll();
-    if (currentSvg) updateBadge(getSize(currentSvg).width, getSize(currentSvg).height);
+    if (currentSvg) updateBadge(currentSize.width, currentSize.height);
     return;
   } else {
     if (isPerfMode) {
       isPerfMode = false;
-      if (currentSvg) updateBadge(getSize(currentSvg).width, getSize(currentSvg).height);
+      highlightCode.textContent = '';
+      if (currentSvg && currentSize) updateBadge(currentSize.width, currentSize.height);
     }
   }
 
+  /* 【优化】未变化时跳过整轮重建 */
+  if (code === prevCode && lineNodes.length === lineCount) {
+    updateCurrentLineHighlight();
+    return;
+  }
+
+  /* 【优化】增量高亮：变更集中、行数未变、总量较大时，只重算变更行所在的前缀 */
+  if (prevCode && lineNodes.length > 0 && lineNodes.length === lineCount
+      && lineCount > CONFIG.INCREMENTAL_MIN_LINES) {
+    const range = findChangedLineRange(prevCode, code);
+    if (range && (range.endLine - range.startLine + 1) <= CONFIG.INCREMENTAL_MAX_CHANGED) {
+      const endOffset = getLineEndOffset(code, range.endLine);
+      if (isSafePosition(code, endOffset)) {
+        const head = code.slice(0, endOffset);
+        const headHtml = highlightXML(head);
+        const headLines = splitHighlightByLines(headHtml);
+        const changedHtmls = headLines.slice(range.startLine - 1, range.endLine);
+        for (let k = 0; k < changedHtmls.length; k++) {
+          const idx = range.startLine - 1 + k;
+          if (lineNodes[idx] && lastLineHtmls[idx] !== changedHtmls[k]) {
+            lineNodes[idx].innerHTML = changedHtmls[k] || '';
+            lastLineHtmls[idx] = changedHtmls[k] || '';
+          }
+        }
+        lastRenderedCode = code;
+        updateCurrentLineHighlight();
+        observeLinesForWrap();
+        syncScroll();
+        return;
+      }
+    }
+  }
+
+  /* 全量高亮 */
+  lastRenderedCode = code;
   const html = highlightXML(code);
   const lineHtmls = splitHighlightByLines(html);
   while (lineHtmls.length < lineCount) lineHtmls.push('');
@@ -1899,30 +2175,35 @@ function formatXML(xml) {
   return out.trimEnd();
 }
 
+/* ============================================================
+ * 【修复】草稿分离存储：code → localStorage，assets → IndexedDB
+ * 避免 assets 撑爆 localStorage 导致 code 也一起丢失
+ * ============================================================ */
 let draftWarned = false;
+let _lastSavedAssetsVersion = -1;
 function saveDraftDebounced() {
   clearTimeout(draftTimer);
-  draftTimer = setTimeout(() => {
-    try {
-      localStorage.setItem(DRAFT_KEY, codeEl.value);
-      const assetsObj = {};
-      imageAssets.forEach((v, k) => { assetsObj[k] = v; });
-      localStorage.setItem(DRAFT_ASSETS_KEY, JSON.stringify(assetsObj));
-    } catch(e) {
+  draftTimer = setTimeout(async () => {
+    try { localStorage.setItem(DRAFT_KEY, codeEl.value); }
+    catch(e) {
       if (!draftWarned) {
-        showToast('草稿过大，未能自动保存至本地，建议手动导出备份');
+        showToast('草稿过大，未能保存代码，建议手动导出备份');
+        draftWarned = true;
+      }
+      return;
+    }
+    if (_assetsVersion !== _lastSavedAssetsVersion) {
+      const ok = await saveAssetsToIDB();
+      if (ok) _lastSavedAssetsVersion = _assetsVersion;
+      else if (imageAssets.size > 0 && !draftWarned) {
+        showToast('图片资源保存失败，刷新后可能丢失');
         draftWarned = true;
       }
     }
   }, 500);
 }
-function loadDraft() {
+function loadDraftCode() {
   try {
-    const a = localStorage.getItem(DRAFT_ASSETS_KEY);
-    if (a) {
-      const assetsObj = JSON.parse(a);
-      for (const k in assetsObj) imageAssets.set(k, assetsObj[k]);
-    }
     const v = localStorage.getItem(DRAFT_KEY);
     if (typeof v === 'string' && v.trim()) return v;
   } catch(_) {}
@@ -1933,11 +2214,16 @@ let undoStack = [];
 let undoIndex = -1;
 let lastSnapshotTime = 0;
 
+/* 【优化】大改动不合并撤销，避免粘贴/删除被并入同一步 */
 function recordSnapshot(force) {
   const text = codeEl.value;
   if (!force && undoIndex >= 0 && undoStack[undoIndex].text === text) return;
   const now = Date.now();
-  const merge = !force && now - lastSnapshotTime < 400 && undoIndex === undoStack.length - 1 && undoIndex >= 0;
+  const prev = undoIndex >= 0 ? undoStack[undoIndex] : null;
+  const bigChange = !force && prev && Math.abs(prev.text.length - text.length) > CONFIG.SNAPSHOT_BIG_CHANGE;
+  const merge = !force && !bigChange
+    && now - lastSnapshotTime < CONFIG.SNAPSHOT_MERGE_MS
+    && undoIndex === undoStack.length - 1 && undoIndex >= 0;
   if (merge) {
     undoStack[undoIndex] = { text, selStart: codeEl.selectionStart, selEnd: codeEl.selectionEnd };
   } else {
@@ -1978,7 +2264,7 @@ async function loadFile(file) {
   if (!file) return;
   const isSvg = /\.svg$/i.test(file.name) || file.type === 'image/svg+xml';
   if (!isSvg) { showToast('请选择 SVG 文件'); return; }
-  if (file.size > MAX_FILE_SIZE) { showToast(`文件过大（${(file.size / 1024 / 1024).toFixed(1)}MB），上限 ${MAX_FILE_SIZE / 1024 / 1024}MB`); return; }
+  if (file.size > CONFIG.MAX_FILE_SIZE) { showToast(`文件过大（${(file.size / 1024 / 1024).toFixed(1)}MB），上限 ${CONFIG.MAX_FILE_SIZE / 1024 / 1024}MB`); return; }
   try {
     let text = await file.text();
     text = text.replace(/^\uFEFF/, '');
@@ -1999,7 +2285,6 @@ async function loadFile(file) {
 
 async function copySVGCode() {
   if (!currentSvg) return;
-  const raw = codeEl.value.trim();
   const markup = serializeSVG(currentSvg);
   if (!markup) return;
   if (!navigator.clipboard || !navigator.clipboard.writeText) { showToast('当前环境不支持剪贴板（需要 HTTPS）'); return; }
@@ -2021,7 +2306,6 @@ imageInput.addEventListener('change', e => {
 });
 
 function handleImageFile(file) {
-  insertImgFile = file;
   const reader = new FileReader();
   reader.onload = (e) => {
     insertImgDataUrl = e.target.result;
@@ -2039,7 +2323,6 @@ function handleImageFile(file) {
       
       $('imgSizeRow').hidden = true;
       updateImagePreview();
-      /* 【新增】打开插入弹窗前主动失焦，避免键盘遮挡 */
       if (document.activeElement === codeEl) codeEl.blur();
       insertImageMask.hidden = false;
     };
@@ -2140,13 +2423,13 @@ imgConfirm.addEventListener('click', async () => {
 
   let finalUrl = insertImgDataUrl;
   if (imgCompress.checked) {
-    finalUrl = await compressImage(finalUrl, 1024);
+    finalUrl = await compressImage(finalUrl, CONFIG.IMG_COMPRESS_MAX);
   }
   
   let hrefValue = finalUrl;
-  if (finalUrl.length > 500) {
+  if (finalUrl.length > CONFIG.BASE64_INLINE_THRESHOLD) {
     const assetId = 'asset://img_' + Date.now();
-    imageAssets.set(assetId, finalUrl);
+    assetSet(assetId, finalUrl);
     hrefValue = assetId;
   }
 
@@ -2157,14 +2440,14 @@ imgConfirm.addEventListener('click', async () => {
   const par = fill === 'cover' ? 'xMidYMid slice' : 'xMidYMid meet';
   
   let newSvgContent = '';
+  const uniqueClipId = () => 'clip_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
   
   if (insertType === 'replace') {
     let defs = '';
     let imgTag = '';
     let maskAttr = '';
     if (useMask && shape !== 'none') {
-      /* 【改】clipId 加随机后缀，避免同毫秒内多次插入撞 id */
-      const clipId = 'clip_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+      const clipId = uniqueClipId();
       defs += `<defs><clipPath id="${clipId}">`;
       if (shape === 'circle') {
         const r = Math.min(finalW, finalH) / 2;
@@ -2177,7 +2460,6 @@ imgConfirm.addEventListener('click', async () => {
       defs += `</clipPath></defs>`;
       maskAttr = ` clip-path="url(#${clipId})"`;
     }
-    /* 【改】同时输出 href 与 xlink:href，提高跨环境渲染兼容性 */
     imgTag = `<image href="${hrefValue}" xlink:href="${hrefValue}" width="${finalW}" height="${finalH}" preserveAspectRatio="${par}"${maskAttr} />`;
     newSvgContent = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${finalW} ${finalH}" width="100%" height="100%">\n  ${defs}\n  ${imgTag}\n</svg>`;
     
@@ -2186,7 +2468,7 @@ imgConfirm.addEventListener('click', async () => {
     if (!currentCode.trim()) {
       let defs = ''; let imgTag = ''; let maskAttr = '';
       if (useMask && shape !== 'none') {
-        const clipId = 'clip_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+        const clipId = uniqueClipId();
         defs += `<defs><clipPath id="${clipId}">`;
         if (shape === 'circle') {
           const r = Math.min(finalW, finalH) / 2;
@@ -2209,7 +2491,7 @@ imgConfirm.addEventListener('click', async () => {
           const p = vb.trim().split(/[\s,]+/).map(Number);
           if (p.length === 4) { vbX = p[0]; vbY = p[1]; vbW = p[2]; vbH = p[3]; }
         } else {
-          const sz = getSize(currentSvg);
+          const sz = currentSize || getSize(currentSvg);
           vbW = sz.width; vbH = sz.height;
         }
       }
@@ -2222,7 +2504,7 @@ imgConfirm.addEventListener('click', async () => {
       let defsStr = '';
       let maskAttr = '';
       if (useMask && shape !== 'none') {
-        const clipId = 'clip_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+        const clipId = uniqueClipId();
         defsStr += `<defs><clipPath id="${clipId}">`;
         if (shape === 'circle') {
           const r = Math.min(finalW, finalH) / 2;
@@ -2239,7 +2521,6 @@ imgConfirm.addEventListener('click', async () => {
       
       const idx = currentCode.lastIndexOf('</svg>');
       if (idx !== -1) {
-        /* 确保根节点带 xmlns:xlink */
         let head = currentCode.slice(0, idx);
         if (!/xmlns:xlink=/.test(head)) {
           head = head.replace(/<svg([^>]*)>/, '<svg$1 xmlns:xlink="http://www.w3.org/1999/xlink">');
@@ -2283,7 +2564,6 @@ async function compressImage(dataUrl, maxSide) {
   });
 }
 
-
 function setPreviewBg(bg) {
   stageEl.className = 'stage bg-' + bg;
   bgBtns.forEach(b => b.classList.toggle('is-active', b.dataset.bg === bg));
@@ -2323,19 +2603,23 @@ if (window.visualViewport) {
     if (window.visualViewport.offsetTop === 0 && Math.abs(window.scrollY) > 1) window.scrollTo(0, 0);
   });
 }
-codeEl.addEventListener('input', () => {
+
+/* ============================================================
+ * 【优化】IME 输入保护 + 合并 input 监听器
+ * 中文输入法组合期间暂停渲染，compositionend 后统一补渲染
+ * ============================================================ */
+let isComposing = false;
+let snapshotTimer = 0;
+
+function handleInputChange() {
   lockedScrollTop = codeEl.scrollTop;
   scheduleRenderEditor();
   schedulePreviewRender();
   saveDraftDebounced();
-});
-let snapshotTimer = 0;
-codeEl.addEventListener('input', () => {
+
   clearTimeout(snapshotTimer);
   snapshotTimer = setTimeout(() => recordSnapshot(false), 500);
-});
 
-codeEl.addEventListener('input', () => {
   clearTimeout(pasteTimer);
   pasteTimer = setTimeout(() => {
     const code = codeEl.value;
@@ -2345,7 +2629,7 @@ codeEl.addEventListener('input', () => {
       const newCode = code.replace(regex, (m, base64) => {
         hasChange = true;
         const id = 'asset://img_' + Math.random().toString(36).substr(2, 9);
-        imageAssets.set(id, base64);
+        assetSet(id, base64);
         return m.replace(base64, id);
       });
       if (hasChange) {
@@ -2359,6 +2643,16 @@ codeEl.addEventListener('input', () => {
       }
     }
   }, 800);
+}
+
+codeEl.addEventListener('compositionstart', () => { isComposing = true; });
+codeEl.addEventListener('compositionend', () => {
+  isComposing = false;
+  handleInputChange();
+});
+codeEl.addEventListener('input', (e) => {
+  if (isComposing || e.isComposing) return;
+  handleInputChange();
 });
 
 codeEl.addEventListener('scroll', syncScroll);
@@ -2367,9 +2661,8 @@ function scrollToSelection() {
   const idx = codeEl.selectionStart;
   const text = codeEl.value;
   const lineNo = text.slice(0, idx).split('\n').length;
-  const lineHeight = parseFloat(getComputedStyle(codeEl).lineHeight) || 20;
-  const padTop = parseFloat(getComputedStyle(codeEl).paddingTop) || 0;
-  codeEl.scrollTop = Math.max(0, (lineNo - 1) * lineHeight - codeEl.clientHeight / 3 + padTop);
+  const metrics = getLineMetrics();
+  codeEl.scrollTop = Math.max(0, (lineNo - 1) * metrics.lineHeight - codeEl.clientHeight / 3 + metrics.padTop);
   syncScroll();
 }
 
@@ -2476,7 +2769,6 @@ function toggleMenu(btn, menu) {
   const willOpen = menu.hidden;
   closeAllMenus();
   if (willOpen) {
-    /* 【新增】打开菜单前主动失焦，避免键盘遮挡 */
     if (document.activeElement === codeEl) codeEl.blur();
     menu.hidden = false;
     btn.setAttribute('aria-expanded', 'true');
@@ -2526,6 +2818,7 @@ menuWrap.addEventListener('click', e => {
   editorEl.classList.toggle('is-wrap', isWrapMode);
   codeEl.setAttribute('wrap', isWrapMode ? 'soft' : 'off');
   menuWrap.setAttribute('aria-checked', String(isWrapMode));
+  _lineMetrics = null; // 【优化】行高布局可能变化，清空缓存
   const savedTop = codeEl.scrollTop;
   renderEditor(); codeEl.scrollTop = savedTop; syncScroll();
   showToast(isWrapMode ? '已开启自动换行' : '已关闭自动换行');
@@ -2542,7 +2835,7 @@ menuReset.addEventListener('click', () => {
   if (codeEl.value !== DEFAULT_CODE && codeEl.value.trim() !== '') {
     if (!confirm('确定要重置为默认示例吗？当前代码将被覆盖。')) return;
   }
-  imageAssets.clear();
+  assetClear();
   codeEl.value = DEFAULT_CODE;
   renderEditor(); renderPreview(); saveDraftDebounced(); recordSnapshot(true);
   showToast('已重置为默认示例');
@@ -2552,9 +2845,11 @@ menuClearCode.addEventListener('click', () => {
   if (codeEl.value.trim() !== '') {
     if (!confirm('确定要清空所有代码吗？')) return;
   }
-  imageAssets.clear();
+  assetClear();
   codeEl.value = '';
   try { localStorage.removeItem(DRAFT_KEY); localStorage.removeItem(DRAFT_ASSETS_KEY); } catch(_) {}
+  clearAssetsFromIDB();
+  _lastSavedAssetsVersion = -1;
   renderEditor(); renderPreview(); recordSnapshot(true);
   showToast('代码已清空');
 });
@@ -2568,11 +2863,7 @@ document.addEventListener('click', e => {
   }
 });
 
-/* ============================================================
- * 【新增】移动端缩放治理
- *   1) iOS Safari 专有 gesture 事件：彻底拦截页面级双指缩放
- *   2) 预览区 / 编辑区：多指触摸拦截，单指保留
- * ============================================================ */
+/* 移动端缩放治理 */
 ['gesturestart','gesturechange','gestureend'].forEach(evt => {
   document.addEventListener(evt, e => { e.preventDefault(); }, { passive: false });
 });
@@ -2695,7 +2986,6 @@ previewWrap.addEventListener('pointerdown', e => {
   if (!currentSvg || !modalMask.hidden || !insertImageMask.hidden) return;
   if (e.pointerType === 'mouse' && e.button !== 0) return;
   if (e.target.closest && e.target.closest('.preview-actions, .view-controls, .warning-bar')) return;
-  /* 【新增】离开编辑区即收键盘 */
   if (document.activeElement === codeEl) codeEl.blur();
   activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (activePointers.size === 2) {
@@ -2725,7 +3015,7 @@ previewWrap.addEventListener('pointermove', e => {
     const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
     const newScale = clamp(pinchStartScale * (dist / pinchStartDist), 0.05, 20);
     if (newScale !== previewScale) {
-      const size = getSize(currentSvg);
+      const size = currentSize || getSize(currentSvg);
       const rect = getPreviewRect();
       const s0 = pinchStartScale, s1 = newScale;
       const offsetX0 = (rect.width - size.width * s0) / 2 + pinchStartPanX;
@@ -2767,7 +3057,6 @@ function endPan(e) {
 previewWrap.addEventListener('pointerup', endPan);
 previewWrap.addEventListener('pointercancel', endPan);
 previewWrap.addEventListener('dblclick', e => {
-  /* 【新增】阻止双击默认缩放 + 收键盘 */
   e.preventDefault();
   if (document.activeElement === codeEl) codeEl.blur();
   if (!currentSvg || !modalMask.hidden || !insertImageMask.hidden) return;
@@ -2777,6 +3066,7 @@ previewWrap.addEventListener('dblclick', e => {
 });
 window.addEventListener('resize', () => {
   invalidatePreviewRect();
+  _lineMetrics = null; // 字号可能随断点变化，清空行高缓存
   if (appEl.style.height && window.visualViewport && window.visualViewport.height >= window.innerHeight - 100) {
     appEl.style.height = '';
   }
@@ -2813,14 +3103,44 @@ if (window.visualViewport) {
   };
   window.visualViewport.addEventListener('resize', onVVResize);
 }
-const draft = loadDraft();
-codeEl.value = draft || DEFAULT_CODE;
-setPreviewBg('checker');
-recordSnapshot(true);
-renderEditor();
-renderPreview();
-applySplit();
-updateUndoRedoMenu();
+
+/* ============================================================
+ * 【修复】启动流程：assets 先走 IndexedDB（fallback 到 localStorage 旧数据）
+ * 再加载 code，最后校验 asset 完整性
+ * ============================================================ */
+(async function bootstrap() {
+  try {
+    const assets = await loadAssetsFromIDB();
+    if (assets.size > 0) {
+      for (const [k, v] of assets) imageAssets.set(k, v);
+      _assetsVersion++;
+    } else {
+      /* 兼容旧版本：localStorage 里可能还存着 assets */
+      try {
+        const a = localStorage.getItem(DRAFT_ASSETS_KEY);
+        if (a) {
+          const obj = JSON.parse(a);
+          for (const k in obj) { imageAssets.set(k, obj[k]); }
+          _assetsVersion++;
+        }
+      } catch(_) {}
+    }
+  } catch(_) {}
+
+  const draftCode = loadDraftCode();
+  codeEl.value = draftCode || DEFAULT_CODE;
+  setPreviewBg('checker');
+  recordSnapshot(true);
+  renderEditor();
+  renderPreview();
+  applySplit();
+  updateUndoRedoMenu();
+
+  const missing = verifyAssets(codeEl.value);
+  if (missing.length > 0) {
+    showWarning(`草稿中有 ${missing.length} 个图片资源缺失，部分内容无法预览`);
+  }
+})();
 
 })();
 </script>
