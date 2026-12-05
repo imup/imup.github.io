@@ -354,6 +354,22 @@ body{
 }
 .modal__hint[hidden]{display:none;}
 
+
+.modal__actions{display:flex;gap:8px;margin-top:14px;}
+.modal__actions .btn{
+  flex:1;height:38px;
+  font-family:inherit;font-size:13px;font-weight:500;
+  border:1px solid transparent;border-radius:8px;
+  cursor:pointer;touch-action:manipulation;
+  transition:background .18s,border-color .18s,transform .1s;
+}
+.modal__actions .btn:active:not(:disabled){transform:translateY(1px);}
+.modal__actions .btn--ghost{color:#334155;background:#fff;border-color:#cbd5e1;}
+.modal__actions .btn--ghost:hover{background:#f1f5f9;}
+.modal__actions .btn--primary{color:#fff;background:#2563eb;border-color:#2563eb;}
+.modal__actions .btn--primary:hover{background:#1d4ed8;}
+.modal__actions .btn:disabled{opacity:.55;cursor:not-allowed;}
+
 /* 插入图片弹窗专属样式 */
 .image-preview-box {
   width: 100%; height: 180px;
