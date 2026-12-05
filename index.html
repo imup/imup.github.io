@@ -401,5 +401,16 @@
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
 <script src="js/script.js" defer></script>
+<script>
+      if ("serviceWorker" in navigator) {
+        window.addEventListener("load", function () {
+          navigator.serviceWorker
+            .register("./sw.js")
+            .catch(function (e) {
+              console.warn("[SW] 注册失败：", e);
+            });
+        });
+      }
+    </script>
 </body>
 </html>
