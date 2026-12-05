@@ -23,6 +23,7 @@ body{
   position:relative;flex:80 1 0;min-height:80px;
   background:#fff;overflow:hidden;
   touch-action:none;user-select:none;-webkit-user-select:none;
+  -webkit-touch-callout:none; /* 【新增】禁止长按菜单 */
 }
 .preview{width:100%;height:100%;}
 
@@ -265,6 +266,7 @@ body{
   caret-color:#60a5fa;resize:none;outline:0;
   -webkit-appearance:none;appearance:none;z-index:2;
   scrollbar-gutter:stable;
+  touch-action:pan-x pan-y; /* 【新增】禁止 pinch-zoom，允许滚动 */
 }
 .code-input::placeholder{color:#475569;-webkit-text-fill-color:#475569;opacity:1;}
 .code-input::selection{background:rgba(96,165,250,.30);color:transparent;-webkit-text-fill-color:transparent;}
@@ -385,7 +387,6 @@ body{
 .modal__actions .btn--primary:hover{background:#1d4ed8;}
 .modal__actions .btn:disabled{opacity:.55;cursor:not-allowed;}
 
-/* 插入图片弹窗专属样式 */
 .image-preview-box {
   width: 100%; height: 180px;
   display: flex; align-items: center; justify-content: center;
@@ -414,7 +415,6 @@ body{
 }
 
 .radio-group { display: flex; flex-direction: column; gap: 8px; }
-/* 淡色，无边框，仅保留小圆点 */
 .insert-option {
   display: flex; align-items: center; gap: 6px;
   font-size: 12px; color: #64748b;
@@ -425,7 +425,6 @@ body{
 }
 .insert-option:hover { color: #334155; }
 
-/* 并列的大号按钮 */
 .insert-actions {
   display: flex;
   gap: 10px;
@@ -501,7 +500,8 @@ body{
   .tool-grip.is-snap-preview::before,
   .tool-grip.is-snap-code::before{width:44px;}
 
-  .editor{--ed-size:15px;--ed-lh:1.45;--ed-py:11px;--ed-px:13px;}
+  /* 【改】--ed-size 从 15px → 16px，规避 iOS 聚焦自动放大 */
+  .editor{--ed-size:16px;--ed-lh:1.45;--ed-py:11px;--ed-px:13px;}
   .gutter{padding-left:6px;padding-right:5px;}
 
   .modal{padding:20px 18px 16px;}
@@ -644,7 +644,6 @@ body{
   </div>
 </div>
 
-<!-- 导出弹窗 -->
 <div id="modalMask" class="modal-mask" hidden>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <h3 id="modalTitle" class="modal__title">导出 SVG</h3>
@@ -704,7 +703,6 @@ body{
   </div>
 </div>
 
-<!-- 插入图片弹窗 -->
 <div id="insertImageMask" class="modal-mask" hidden>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="insertImgTitle">
     <h3 id="insertImgTitle" class="modal__title">插入图片</h3>
@@ -716,7 +714,6 @@ body{
       </div>
     </div>
 
-    <!-- 形状与比例并列 -->
     <div class="modal__row">
       <div class="modal__field">
         <label class="modal__label" for="imgShape">形状</label>
@@ -741,7 +738,6 @@ body{
       </div>
     </div>
 
-    <!-- 宽高 -->
     <div id="imgSizeRow" class="modal__row" hidden>
       <div class="modal__field">
         <label class="modal__label" for="imgW">宽</label>
@@ -754,7 +750,6 @@ body{
       </div>
     </div>
 
-    <!-- 填充方式 & 插入方式 -->
     <div class="modal__row">
       <div class="modal__field">
         <label class="modal__label">填充</label>
@@ -772,7 +767,6 @@ body{
       </div>
     </div>
 
-    <!-- 蒙版剪裁 & 压缩嵌入 -->
     <div class="modal__row" style="margin-bottom:10px;">
       <div class="modal__field">
         <label class="insert-option">
@@ -801,13 +795,11 @@ body{
 
 const $ = id => document.getElementById(id);
 
-// 全局常量
 const MAX_SIDE = 4096;
 const DRAFT_KEY = 'svg-editor.draft.v1';
 const DRAFT_ASSETS_KEY = 'svg-editor.assets.v1';
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
 
-// 图片资源池：将超长 Base64 提取到内存中，代码区仅保留 asset:// 短链接
 const imageAssets = new Map();
 function resolveAssets(code) {
   if (!code || !code.includes('asset://')) return code;
@@ -916,7 +908,6 @@ let splitRatio = 0.8;
 let highlightCurrentLineEnabled = true;
 let isFitMode = true;
 
-// 插入图片状态
 let insertImgFile = null;
 let insertImgDataUrl = '';
 let insertImgNaturalW = 0;
@@ -1153,6 +1144,15 @@ class DomRenderer {
     return canvas2dExportBlob(markup, width, height, format, whiteBg);
   }
 }
+
+/* ============================================================
+ * 【修复】SVG 内嵌图片（<image href="data:...">）在 canvas 导出时
+ * 可能因位图未解码完成导致 PNG 空白。
+ * 解决方案：
+ *   1) 预加载 markup 中所有 data:image 位图并 decode()
+ *   2) 等待 SVG 自身 img.decode()
+ *   3) 额外等两帧 rAF 作为兜底（兼容 iOS Safari）
+ * ============================================================ */
 async function canvas2dExportBlob(markup, width, height, format, whiteBg) {
   const isJpg = format === 'jpg';
   const needWhite = isJpg || whiteBg;
@@ -1166,13 +1166,37 @@ async function canvas2dExportBlob(markup, width, height, format, whiteBg) {
   const blobUrl = URL.createObjectURL(new Blob([markup], { type: 'image/svg+xml' }));
   const img = new Image();
   try {
+    /* 【新增】1) 预解码所有内嵌 data:image 位图 */
+    const dataUrls = Array.from(markup.matchAll(/data:image\/[^"'\s)]+/g)).map(m => m[0]);
+    if (dataUrls.length) {
+      await Promise.all(dataUrls.map(u => new Promise(res => {
+        const im = new Image();
+        im.onload = () => { im.decode ? im.decode().then(res, res) : res(); };
+        im.onerror = res; /* 单张失败不阻断整体 */
+        im.src = u;
+      })));
+    }
+
+    /* 加载 SVG 本体 */
     await new Promise((resolve, reject) => {
       img.onload = () => resolve();
       img.onerror = () => reject(new Error('SVG 无法渲染为图像，可能引用了外部资源'));
       img.src = blobUrl;
     });
+
+    /* 【新增】2) 等待 SVG 解码完成 */
+    if (typeof img.decode === 'function') {
+      try { await img.decode(); } catch(_) {}
+    }
+    /* 【新增】3) 双 rAF 兜底 + 超时保护 */
+    await new Promise(r => {
+      let done = false;
+      const finish = () => { if (!done) { done = true; r(); } };
+      requestAnimationFrame(() => requestAnimationFrame(finish));
+      setTimeout(finish, 120);
+    });
+
     ctx.drawImage(img, 0, 0, width, height);
-    canvas.toDataURL('image/png');
   } catch(err) {
     if (err.name === 'SecurityError') throw new Error('跨域资源导致画布污染，浏览器禁止导出。请将图片内嵌或使用本地图片。');
     throw err;
@@ -1341,6 +1365,9 @@ async function exportImage(width, height, format, whiteBg, scaleViewBox) {
 }
 function openExportModal(format) {
   if (!currentSvg) return;
+  /* 【新增】打开弹窗前主动失焦，避免键盘遮挡 */
+  if (document.activeElement === codeEl) codeEl.blur();
+
   const size = getSize(currentSvg);
   const ow = Math.round(size.width), oh = Math.round(size.height);
   exportState = { mode: format, originWidth: ow, originHeight: oh, lockRatio: true, hasViewBox: !!currentSvg.getAttribute('viewBox') };
@@ -1982,8 +2009,6 @@ async function copySVGCode() {
   } catch (err) { showToast('复制失败：' + (err.message || '权限被拒绝')); }
 }
 
-// ============== 插入图片逻辑 ==============
-
 menuInsertImage.addEventListener('click', () => {
   closeAllMenus();
   imageInput.click();
@@ -2014,6 +2039,8 @@ function handleImageFile(file) {
       
       $('imgSizeRow').hidden = true;
       updateImagePreview();
+      /* 【新增】打开插入弹窗前主动失焦，避免键盘遮挡 */
+      if (document.activeElement === codeEl) codeEl.blur();
       insertImageMask.hidden = false;
     };
     img.src = insertImgDataUrl;
@@ -2077,7 +2104,6 @@ imgHInput.addEventListener('input', () => {
   updateImagePreview();
 });
 
-// 实时更新预览
 ['imgShape', 'imgUseMask'].forEach(id => {
   $(id).addEventListener('change', updateImagePreview);
 });
@@ -2117,7 +2143,6 @@ imgConfirm.addEventListener('click', async () => {
     finalUrl = await compressImage(finalUrl, 1024);
   }
   
-  // 将长 Base64 转为短链接
   let hrefValue = finalUrl;
   if (finalUrl.length > 500) {
     const assetId = 'asset://img_' + Date.now();
@@ -2138,7 +2163,8 @@ imgConfirm.addEventListener('click', async () => {
     let imgTag = '';
     let maskAttr = '';
     if (useMask && shape !== 'none') {
-      const clipId = 'clip_' + Date.now();
+      /* 【改】clipId 加随机后缀，避免同毫秒内多次插入撞 id */
+      const clipId = 'clip_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
       defs += `<defs><clipPath id="${clipId}">`;
       if (shape === 'circle') {
         const r = Math.min(finalW, finalH) / 2;
@@ -2151,15 +2177,16 @@ imgConfirm.addEventListener('click', async () => {
       defs += `</clipPath></defs>`;
       maskAttr = ` clip-path="url(#${clipId})"`;
     }
-    imgTag = `<image href="${hrefValue}" width="${finalW}" height="${finalH}" preserveAspectRatio="${par}"${maskAttr} />`;
-    newSvgContent = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${finalW} ${finalH}" width="100%" height="100%">\n  ${defs}\n  ${imgTag}\n</svg>`;
+    /* 【改】同时输出 href 与 xlink:href，提高跨环境渲染兼容性 */
+    imgTag = `<image href="${hrefValue}" xlink:href="${hrefValue}" width="${finalW}" height="${finalH}" preserveAspectRatio="${par}"${maskAttr} />`;
+    newSvgContent = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${finalW} ${finalH}" width="100%" height="100%">\n  ${defs}\n  ${imgTag}\n</svg>`;
     
   } else {
     let currentCode = codeEl.value;
     if (!currentCode.trim()) {
       let defs = ''; let imgTag = ''; let maskAttr = '';
       if (useMask && shape !== 'none') {
-        const clipId = 'clip_' + Date.now();
+        const clipId = 'clip_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
         defs += `<defs><clipPath id="${clipId}">`;
         if (shape === 'circle') {
           const r = Math.min(finalW, finalH) / 2;
@@ -2172,8 +2199,8 @@ imgConfirm.addEventListener('click', async () => {
         defs += `</clipPath></defs>`;
         maskAttr = ` clip-path="url(#${clipId})"`;
       }
-      imgTag = `<image href="${hrefValue}" width="${finalW}" height="${finalH}" preserveAspectRatio="${par}"${maskAttr} />`;
-      newSvgContent = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${finalW} ${finalH}" width="100%" height="100%">\n  ${defs}\n  ${imgTag}\n</svg>`;
+      imgTag = `<image href="${hrefValue}" xlink:href="${hrefValue}" width="${finalW}" height="${finalH}" preserveAspectRatio="${par}"${maskAttr} />`;
+      newSvgContent = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${finalW} ${finalH}" width="100%" height="100%">\n  ${defs}\n  ${imgTag}\n</svg>`;
     } else {
       let vbW = 100, vbH = 100, vbX = 0, vbY = 0;
       if (currentSvg) {
@@ -2195,7 +2222,7 @@ imgConfirm.addEventListener('click', async () => {
       let defsStr = '';
       let maskAttr = '';
       if (useMask && shape !== 'none') {
-        const clipId = 'clip_' + Date.now();
+        const clipId = 'clip_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
         defsStr += `<defs><clipPath id="${clipId}">`;
         if (shape === 'circle') {
           const r = Math.min(finalW, finalH) / 2;
@@ -2208,11 +2235,16 @@ imgConfirm.addEventListener('click', async () => {
         defsStr += `</clipPath></defs>`;
         maskAttr = ` clip-path="url(#${clipId})"`;
       }
-      insertStr = `\n  ${defsStr}\n  <image href="${hrefValue}" x="${imgX}" y="${imgY}" width="${finalW}" height="${finalH}" preserveAspectRatio="${par}"${maskAttr} />\n`;
+      insertStr = `\n  ${defsStr}\n  <image href="${hrefValue}" xlink:href="${hrefValue}" x="${imgX}" y="${imgY}" width="${finalW}" height="${finalH}" preserveAspectRatio="${par}"${maskAttr} />\n`;
       
       const idx = currentCode.lastIndexOf('</svg>');
       if (idx !== -1) {
-        newSvgContent = currentCode.slice(0, idx) + insertStr + currentCode.slice(idx);
+        /* 确保根节点带 xmlns:xlink */
+        let head = currentCode.slice(0, idx);
+        if (!/xmlns:xlink=/.test(head)) {
+          head = head.replace(/<svg([^>]*)>/, '<svg$1 xmlns:xlink="http://www.w3.org/1999/xlink">');
+        }
+        newSvgContent = head + insertStr + currentCode.slice(idx);
       } else {
         newSvgContent = currentCode + insertStr;
       }
@@ -2251,7 +2283,6 @@ async function compressImage(dataUrl, maxSide) {
   });
 }
 
-// ============== 图片插入逻辑结束 ==============
 
 function setPreviewBg(bg) {
   stageEl.className = 'stage bg-' + bg;
@@ -2304,7 +2335,6 @@ codeEl.addEventListener('input', () => {
   snapshotTimer = setTimeout(() => recordSnapshot(false), 500);
 });
 
-// 拦截超长 Base64 输入，自动转为资源引用，防止卡死
 codeEl.addEventListener('input', () => {
   clearTimeout(pasteTimer);
   pasteTimer = setTimeout(() => {
@@ -2446,6 +2476,8 @@ function toggleMenu(btn, menu) {
   const willOpen = menu.hidden;
   closeAllMenus();
   if (willOpen) {
+    /* 【新增】打开菜单前主动失焦，避免键盘遮挡 */
+    if (document.activeElement === codeEl) codeEl.blur();
     menu.hidden = false;
     btn.setAttribute('aria-expanded', 'true');
     positionDropdown(btn, menu);
@@ -2535,6 +2567,21 @@ document.addEventListener('click', e => {
     editorMenu.hidden = true; btnEditorMenu.setAttribute('aria-expanded', 'false');
   }
 });
+
+/* ============================================================
+ * 【新增】移动端缩放治理
+ *   1) iOS Safari 专有 gesture 事件：彻底拦截页面级双指缩放
+ *   2) 预览区 / 编辑区：多指触摸拦截，单指保留
+ * ============================================================ */
+['gesturestart','gesturechange','gestureend'].forEach(evt => {
+  document.addEventListener(evt, e => { e.preventDefault(); }, { passive: false });
+});
+[previewWrap, codeEl].forEach(el => {
+  el.addEventListener('touchstart', e => {
+    if (e.touches.length > 1) e.preventDefault();
+  }, { passive: false });
+});
+
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   if (!insertImageMask.hidden) { insertImageMask.hidden = true; return; }
@@ -2582,7 +2629,6 @@ fileInput.addEventListener('change', e => {
   e.target.value = '';
 });
 
-// —— 拖放导入 ——
 let dragCounter = 0;
 window.addEventListener('dragenter', e => {
   if (!e.dataTransfer) return;
@@ -2649,6 +2695,8 @@ previewWrap.addEventListener('pointerdown', e => {
   if (!currentSvg || !modalMask.hidden || !insertImageMask.hidden) return;
   if (e.pointerType === 'mouse' && e.button !== 0) return;
   if (e.target.closest && e.target.closest('.preview-actions, .view-controls, .warning-bar')) return;
+  /* 【新增】离开编辑区即收键盘 */
+  if (document.activeElement === codeEl) codeEl.blur();
   activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (activePointers.size === 2) {
     const pts = Array.from(activePointers.values());
@@ -2719,6 +2767,9 @@ function endPan(e) {
 previewWrap.addEventListener('pointerup', endPan);
 previewWrap.addEventListener('pointercancel', endPan);
 previewWrap.addEventListener('dblclick', e => {
+  /* 【新增】阻止双击默认缩放 + 收键盘 */
+  e.preventDefault();
+  if (document.activeElement === codeEl) codeEl.blur();
   if (!currentSvg || !modalMask.hidden || !insertImageMask.hidden) return;
   if (e.target.closest && e.target.closest('.preview-actions, .view-controls, .warning-bar')) return;
   fitToView();
