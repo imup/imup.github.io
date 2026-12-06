@@ -1363,6 +1363,7 @@ function resetSplitToDefault() {
   splitState = 'default'; splitRatio = 0.8;
   applySplit();
   if (wasMax && currentSvg) { requestAnimationFrame(() => { invalidatePreviewRect(); fitToView(); }); }
+  showToast(t('toolbar.codeMax'));
 }
 splitterEl.addEventListener('pointerdown', onSplitterPointerDown);
 splitterEl.addEventListener('pointermove', onSplitterPointerMove);
