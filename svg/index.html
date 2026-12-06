@@ -795,47 +795,42 @@ body{
 const $ = id => document.getElementById(id);
 
 /* ============================================================
- * 【优化】集中管理关键常量，避免魔法数字散落
+ * 【集中常量】
  * ============================================================ */
 const CONFIG = {
   MAX_SIDE: 4096,
   MAX_FILE_SIZE: 5 * 1024 * 1024,
-  MAX_CANVAS_PIXELS: 16700000,   // iOS Safari 单 canvas 面积上限
+  MAX_CANVAS_PIXELS: 16700000,
   PERF_LINE_THRESHOLD: 3000,
-  PREVIEW_DELAY: 320,            // 【优化】250 → 320，减少快速打字时的渲染次数
+  PREVIEW_DELAY: 320,
   PREVIEW_DELAY_PERF: 800,
   SNAPSHOT_MERGE_MS: 400,
-  SNAPSHOT_BIG_CHANGE: 100,      // 【新增】字符变化量超过此值时不合并撤销
+  SNAPSHOT_BIG_CHANGE: 100,
   IMG_COMPRESS_MAX: 1024,
   BASE64_INLINE_THRESHOLD: 500,
-  INCREMENTAL_MIN_LINES: 200,    // 【新增】启用增量高亮的最小总行数
-  INCREMENTAL_MAX_CHANGED: 5,    // 【新增】允许增量的最大变更行数
+  INCREMENTAL_MIN_LINES: 200,
+  INCREMENTAL_MAX_CHANGED: 5,
   OBSERVE_LINE_LIMIT: 500,
+  IDB_OPEN_TIMEOUT_MS: 1500,   // 【新增】IDB 打开超时保护，防止静默挂起
 };
 
 const DRAFT_KEY = 'svg-editor.draft.v1';
-const DRAFT_ASSETS_KEY = 'svg-editor.assets.v1'; // 保留用于旧版兼容
+const DRAFT_ASSETS_KEY = 'svg-editor.assets.v1'; // 旧版兼容
 const ASSET_DB_NAME = 'svg-editor-assets';
 const ASSET_DB_VERSION = 1;
 const ASSET_STORE = 'assets';
 
-/* ============================================================
- * 【修复】资源存储：内存 Map + IndexedDB（持久化）+ 版本号
- * 原实现把 assets 全部塞进 localStorage，会因配额限制丢草稿。
- * 现改为：code 走 localStorage，assets 走 IndexedDB。
- * ============================================================ */
 const imageAssets = new Map();
 let _assetsVersion = 0;
 function assetSet(k, v) { imageAssets.set(k, v); _assetsVersion++; }
 function assetClear() { imageAssets.clear(); _assetsVersion++; }
 
-/* 【优化】resolveAssets 由 O(assets×len) 改进为正则一次性替换 */
+/* 【优化】resolveAssets 正则一次替换 */
 function resolveAssets(code) {
   if (!code || code.indexOf('asset://') === -1) return code;
   return code.replace(/asset:\/\/[\w-]+/g, m => imageAssets.get(m) || m);
 }
 
-/* 【新增】校验草稿中的 asset 是否齐全，缺失时提示 */
 function verifyAssets(code) {
   const missing = [];
   const matches = code.match(/asset:\/\/[\w-]+/g);
@@ -846,21 +841,51 @@ function verifyAssets(code) {
   return missing;
 }
 
+/* ============================================================
+ * 【修复 IDB 挂起】open 加超时保护；读取改用 cursor 单请求
+ * ============================================================ */
 function openAssetDB() {
   return new Promise((resolve, reject) => {
     if (!window.indexedDB) return reject(new Error('IndexedDB unavailable'));
-    const req = indexedDB.open(ASSET_DB_NAME, ASSET_DB_VERSION);
-    req.onupgradeneeded = () => {
-      const db = req.result;
-      if (!db.objectStoreNames.contains(ASSET_STORE)) db.createObjectStore(ASSET_STORE);
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      reject(new Error('IDB open timeout'));
+    }, CONFIG.IDB_OPEN_TIMEOUT_MS);
+    try {
+      const req = indexedDB.open(ASSET_DB_NAME, ASSET_DB_VERSION);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(ASSET_STORE)) db.createObjectStore(ASSET_STORE);
+      };
+      req.onsuccess = () => {
+        if (settled) { try { req.result.close(); } catch(_) {} return; }
+        settled = true;
+        clearTimeout(timer);
+        resolve(req.result);
+      };
+      req.onerror = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(req.error || new Error('IDB open error'));
+      };
+      req.onblocked = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(new Error('IDB blocked'));
+      };
+    } catch (e) {
+      if (!settled) { settled = true; clearTimeout(timer); reject(e); }
+    }
   });
 }
 async function saveAssetsToIDB() {
+  let db;
   try {
-    const db = await openAssetDB();
+    db = await openAssetDB();
     const tx = db.transaction(ASSET_STORE, 'readwrite');
     const store = tx.objectStore(ASSET_STORE);
     store.clear();
@@ -868,46 +893,49 @@ async function saveAssetsToIDB() {
     await new Promise((res, rej) => {
       tx.oncomplete = res;
       tx.onerror = () => rej(tx.error || new Error('IDB tx error'));
+      tx.onabort = () => rej(tx.error || new Error('IDB tx aborted'));
     });
-    db.close();
     return true;
   } catch (_) { return false; }
+  finally { if (db) { try { db.close(); } catch(_) {} } }
 }
+/* 【修复】cursor 遍历，单请求无竞争，彻底避免 Promise 永久挂起 */
 async function loadAssetsFromIDB() {
   const map = new Map();
+  let db;
   try {
-    const db = await openAssetDB();
+    db = await openAssetDB();
     const tx = db.transaction(ASSET_STORE, 'readonly');
     const store = tx.objectStore(ASSET_STORE);
     await new Promise((res, rej) => {
-      const keysReq = store.getAllKeys();
-      const valsReq = store.getAll();
-      valsReq.onsuccess = () => {
-        keysReq.onsuccess = () => {
-          const keys = keysReq.result || [];
-          const vals = valsReq.result || [];
-          for (let i = 0; i < keys.length; i++) map.set(keys[i], vals[i]);
+      const req = store.openCursor();
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (cursor) {
+          map.set(cursor.key, cursor.value);
+          cursor.continue();
+        } else {
           res();
-        };
+        }
       };
-      valsReq.onerror = () => rej(valsReq.error);
-      keysReq.onerror = () => rej(keysReq.error);
+      req.onerror = () => rej(req.error || new Error('IDB cursor error'));
     });
-    db.close();
   } catch (_) {}
+  finally { if (db) { try { db.close(); } catch(_) {} } }
   return map;
 }
 async function clearAssetsFromIDB() {
+  let db;
   try {
-    const db = await openAssetDB();
+    db = await openAssetDB();
     const tx = db.transaction(ASSET_STORE, 'readwrite');
     tx.objectStore(ASSET_STORE).clear();
     await new Promise((res, rej) => {
       tx.oncomplete = res;
       tx.onerror = () => rej(tx.error || new Error('IDB tx error'));
     });
-    db.close();
   } catch (_) {}
+  finally { if (db) { try { db.close(); } catch(_) {} } }
 }
 
 const appEl         = $('appRoot');
@@ -988,7 +1016,7 @@ const imgCancel       = $('imgCancel');
 const imgConfirm      = $('imgConfirm');
 
 let currentSvg   = null;
-let currentSize  = null;  // 【优化】缓存 SVG 尺寸，避免缩放时重复 getSize
+let currentSize  = null;
 let lastGoodCode = null;
 let renderTimer  = null;
 let toastTimer   = null;
@@ -1099,13 +1127,6 @@ function extractErrorLine(text) {
   return null;
 }
 
-/* ============================================================
- * 【安全加固】sanitize：
- *   1) 移除 on* 事件属性
- *   2) 移除 javascript: / vbscript: 协议
- *   3) data: 只允许位图类型（png/jpeg/webp/gif），拒绝 svg+xml、html 等
- *   4) style 属性/标签中的 url(javascript:) 与 expression() 清除
- * ============================================================ */
 const SAFE_DATA_MIME = /^data:image\/(?:png|jpeg|jpg|webp|gif)[;,]?/i;
 function sanitize(root) {
   const DANGEROUS_TAGS = new Set(['script', 'iframe', 'object', 'embed', 'meta', 'link']);
@@ -1164,7 +1185,7 @@ function ensureNamespaces(root) {
   if (usesXlink && !root.getAttribute('xmlns:xlink'))
     root.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink');
 }
-const RESOURCE_TAGS = new Set(['image', 'use', 'feimage']); // 【优化】Set
+const RESOURCE_TAGS = new Set(['image', 'use', 'feimage']);
 function detectExternalRefs(root) {
   const refs = [];
   const nodes = [root, ...Array.from(root.querySelectorAll('*'))];
@@ -1279,9 +1300,6 @@ class DomRenderer {
   }
 }
 
-/* ============================================================
- * 【优化】canvas 复用，减少大文件导出时的创建/回收压力
- * ============================================================ */
 let _exportCanvas = null;
 function getExportCanvas() {
   if (!_exportCanvas) _exportCanvas = document.createElement('canvas');
@@ -1301,7 +1319,6 @@ async function canvas2dExportBlob(markup, width, height, format, whiteBg) {
   const blobUrl = URL.createObjectURL(new Blob([markup], { type: 'image/svg+xml' }));
   const img = new Image();
   try {
-    /* 【修复】预解码内嵌位图，避免 PNG 空白 */
     const dataUrls = Array.from(markup.matchAll(/data:image\/[^"'\s)]+/g)).map(m => m[0]);
     if (dataUrls.length) {
       await Promise.all(dataUrls.map(u => new Promise(res => {
@@ -1318,7 +1335,6 @@ async function canvas2dExportBlob(markup, width, height, format, whiteBg) {
       img.src = blobUrl;
     });
 
-    /* 【修复】等待 SVG 解码 + 双 rAF 兜底，兼容 iOS Safari */
     if (typeof img.decode === 'function') {
       try { await img.decode(); } catch(_) {}
     }
@@ -1336,7 +1352,6 @@ async function canvas2dExportBlob(markup, width, height, format, whiteBg) {
   } finally { URL.revokeObjectURL(blobUrl); }
   const blob = await new Promise(res => canvas.toBlob(res, mime, quality));
   if (!blob) throw new Error('图像生成失败');
-  /* 【优化】大画布导出后主动释放显存 */
   if (width * height > 4000000) { canvas.width = 0; canvas.height = 0; }
   return blob;
 }
@@ -1407,7 +1422,7 @@ async function renderPreview() {
     showWarning(`检测到外部引用：${shown}${more}，导出 PNG 可能失败`);
   } else { hideWarning(); }
   const size = getSize(svg);
-  currentSize = size; // 【优化】缓存尺寸
+  currentSize = size;
   try {
     await domRenderer.mount(canvasEl, svg, size);
   } catch (err) {
@@ -1564,7 +1579,6 @@ function confirmExport() {
   if (w > CONFIG.MAX_SIDE || h > CONFIG.MAX_SIDE) { showToast(`单边尺寸不能超过 ${CONFIG.MAX_SIDE}px`); return; }
   const mode = exportState.mode;
   if (mode !== 'svg') {
-    /* 【修复】画布面积上限校验，避免 iOS 静默生成空白图 */
     if (w * h > CONFIG.MAX_CANVAS_PIXELS) {
       showToast(`画布面积 ${w}×${h} 超出浏览器上限，请降低尺寸或倍数`);
       return;
@@ -1718,7 +1732,6 @@ function renderGutter(lineCount) {
   gutterEl.style.minWidth = `calc(${digits}ch + 18px)`;
 }
 
-/* 【优化】行监听用 Set 增量管理，避免每次全量 disconnect/observe */
 let lineResizeObserver = null;
 const observedLineEls = new Set();
 function observeLinesForWrap() {
@@ -1814,9 +1827,6 @@ function updateCurrentLineHighlight() {
   currentLineEl = target;
 }
 
-/* ============================================================
- * 【优化】增量高亮辅助函数
- * ============================================================ */
 let _lineMetrics = null;
 function getLineMetrics() {
   if (!_lineMetrics) {
@@ -1864,7 +1874,6 @@ function getLineEndOffset(str, lineNo) {
   const e = str.indexOf('\n', idx);
   return e === -1 ? str.length : e;
 }
-/* 扫描到 offset 位置，检查是否处于 tag/注释/CDATA/PI/引号内 */
 function isSafePosition(code, offset) {
   let i = 0, inTag = false, inComment = false, inCData = false, inPI = false, quote = null;
   while (i < offset) {
@@ -1902,7 +1911,7 @@ function renderEditor() {
     lastRenderedCode = code;
     observeLinesForWrap();
     syncScroll();
-    if (currentSvg) updateBadge(currentSize.width, currentSize.height);
+    if (currentSvg && currentSize) updateBadge(currentSize.width, currentSize.height);
     return;
   } else {
     if (isPerfMode) {
@@ -1912,13 +1921,11 @@ function renderEditor() {
     }
   }
 
-  /* 【优化】未变化时跳过整轮重建 */
   if (code === prevCode && lineNodes.length === lineCount) {
     updateCurrentLineHighlight();
     return;
   }
 
-  /* 【优化】增量高亮：变更集中、行数未变、总量较大时，只重算变更行所在的前缀 */
   if (prevCode && lineNodes.length > 0 && lineNodes.length === lineCount
       && lineCount > CONFIG.INCREMENTAL_MIN_LINES) {
     const range = findChangedLineRange(prevCode, code);
@@ -1945,7 +1952,6 @@ function renderEditor() {
     }
   }
 
-  /* 全量高亮 */
   lastRenderedCode = code;
   const html = highlightXML(code);
   const lineHtmls = splitHighlightByLines(html);
@@ -2175,10 +2181,6 @@ function formatXML(xml) {
   return out.trimEnd();
 }
 
-/* ============================================================
- * 【修复】草稿分离存储：code → localStorage，assets → IndexedDB
- * 避免 assets 撑爆 localStorage 导致 code 也一起丢失
- * ============================================================ */
 let draftWarned = false;
 let _lastSavedAssetsVersion = -1;
 function saveDraftDebounced() {
@@ -2214,7 +2216,6 @@ let undoStack = [];
 let undoIndex = -1;
 let lastSnapshotTime = 0;
 
-/* 【优化】大改动不合并撤销，避免粘贴/删除被并入同一步 */
 function recordSnapshot(force) {
   const text = codeEl.value;
   if (!force && undoIndex >= 0 && undoStack[undoIndex].text === text) return;
@@ -2604,10 +2605,6 @@ if (window.visualViewport) {
   });
 }
 
-/* ============================================================
- * 【优化】IME 输入保护 + 合并 input 监听器
- * 中文输入法组合期间暂停渲染，compositionend 后统一补渲染
- * ============================================================ */
 let isComposing = false;
 let snapshotTimer = 0;
 
@@ -2818,7 +2815,7 @@ menuWrap.addEventListener('click', e => {
   editorEl.classList.toggle('is-wrap', isWrapMode);
   codeEl.setAttribute('wrap', isWrapMode ? 'soft' : 'off');
   menuWrap.setAttribute('aria-checked', String(isWrapMode));
-  _lineMetrics = null; // 【优化】行高布局可能变化，清空缓存
+  _lineMetrics = null;
   const savedTop = codeEl.scrollTop;
   renderEditor(); codeEl.scrollTop = savedTop; syncScroll();
   showToast(isWrapMode ? '已开启自动换行' : '已关闭自动换行');
@@ -2863,7 +2860,6 @@ document.addEventListener('click', e => {
   }
 });
 
-/* 移动端缩放治理 */
 ['gesturestart','gesturechange','gestureend'].forEach(evt => {
   document.addEventListener(evt, e => { e.preventDefault(); }, { passive: false });
 });
@@ -3066,7 +3062,7 @@ previewWrap.addEventListener('dblclick', e => {
 });
 window.addEventListener('resize', () => {
   invalidatePreviewRect();
-  _lineMetrics = null; // 字号可能随断点变化，清空行高缓存
+  _lineMetrics = null;
   if (appEl.style.height && window.visualViewport && window.visualViewport.height >= window.innerHeight - 100) {
     appEl.style.height = '';
   }
@@ -3105,25 +3101,21 @@ if (window.visualViewport) {
 }
 
 /* ============================================================
- * 【修复】启动流程：assets 先走 IndexedDB（fallback 到 localStorage 旧数据）
- * 再加载 code，最后校验 asset 完整性
+ * 【修复启动流程】同步优先：先渲染首屏，不等待 IDB
+ *   1) 尝试同步加载旧版 localStorage assets（升级兼容）
+ *   2) 用 localStorage 草稿（或 DEFAULT_CODE）同步渲染
+ *   3) 异步读 IDB assets，成功后合并并重刷预览
+ *   好处：即使 IDB 不可用/极慢/静默挂起，首屏也不会空白
  * ============================================================ */
-(async function bootstrap() {
+
+/* Step 1：同步兜底，保证首屏一定有内容 */
+(function initSync() {
   try {
-    const assets = await loadAssetsFromIDB();
-    if (assets.size > 0) {
-      for (const [k, v] of assets) imageAssets.set(k, v);
-      _assetsVersion++;
-    } else {
-      /* 兼容旧版本：localStorage 里可能还存着 assets */
-      try {
-        const a = localStorage.getItem(DRAFT_ASSETS_KEY);
-        if (a) {
-          const obj = JSON.parse(a);
-          for (const k in obj) { imageAssets.set(k, obj[k]); }
-          _assetsVersion++;
-        }
-      } catch(_) {}
+    const a = localStorage.getItem(DRAFT_ASSETS_KEY);
+    if (a) {
+      const obj = JSON.parse(a);
+      for (const k in obj) imageAssets.set(k, obj[k]);
+      if (Object.keys(obj).length > 0) _assetsVersion++;
     }
   } catch(_) {}
 
@@ -3135,6 +3127,24 @@ if (window.visualViewport) {
   renderPreview();
   applySplit();
   updateUndoRedoMenu();
+})();
+
+/* Step 2：异步补充 IDB assets，完成后重刷预览 */
+(async function hydrateAssets() {
+  try {
+    const assets = await loadAssetsFromIDB();
+    if (assets.size > 0) {
+      let merged = false;
+      for (const [k, v] of assets) {
+        if (!imageAssets.has(k)) { imageAssets.set(k, v); merged = true; }
+      }
+      if (merged) {
+        _assetsVersion++;
+        lastGoodCode = null; // 强制重新解析 asset://
+        renderPreview();
+      }
+    }
+  } catch(_) {}
 
   const missing = verifyAssets(codeEl.value);
   if (missing.length > 0) {
