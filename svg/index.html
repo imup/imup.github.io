@@ -1659,7 +1659,7 @@ function onSplitterPointerMove(e) {
   const totalH = appRect.height - splitterH;
   if (totalH <= 0) return;
 
-  const SNAP_THRESHOLD = 10;
+  const SNAP_THRESHOLD = 20;
   const rawPreviewH = splitStartH + delta;
   const snapToCode    = rawPreviewH <= SNAP_THRESHOLD;
   const snapToPreview = (totalH - rawPreviewH) <= SNAP_THRESHOLD;
