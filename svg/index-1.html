@@ -1372,7 +1372,7 @@ function onSplitterPointerMove(e) {
   const totalH = appRect.height - splitterH;
   if (totalH <= 0) return;
 
-  const SNAP_THRESHOLD = 10;
+  const SNAP_THRESHOLD = 30;
   const rawPreviewH = splitStartH + delta;
 
   // 吸附判定：贴顶=代码最大化；贴底=预览最大化
