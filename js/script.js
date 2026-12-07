@@ -6904,7 +6904,7 @@ async function testAIConnection() {
     modalTestAbort = null;
   }
 }
-/*
+
 (async function bootstrap() {
   await loadContentAndConfig();
   applyI18n();
@@ -6917,11 +6917,14 @@ async function testAIConnection() {
   renderPreview();
   applySplit();
   updateUndoRedoMenu();
+  loadAIConfig();
+  updateSendState();
   if (!contentLoaded) {
     showToast('资源加载失败，部分功能受限（请确认 json可访问）');
   }
 })();
-*/
+
+/*
 (async function bootstrap() {
   await loadContentAndConfig();
   applyI18n();
@@ -6941,6 +6944,7 @@ async function testAIConnection() {
     showToast('资源加载失败，部分功能受限（请确认 json可访问）');
   }
 })();
+*/
 
 let attrClipboard = null;
 function isExcludedAttrForPaste(name) {
