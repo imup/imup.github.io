@@ -1249,7 +1249,6 @@ function onSplitterPointerUp(e) {
 function resetSplitToDefault() {
   splitState = 'default'; splitRatio = 0.8;
   applySplit();
-  showToast(t('toolbar.layoutRestored'));
 }
 splitterEl.addEventListener('pointerdown', onSplitterPointerDown);
 splitterEl.addEventListener('pointermove', onSplitterPointerMove);
@@ -2044,7 +2043,6 @@ previewWrap.addEventListener('dblclick', e => {
   if (!currentSvg || !modalMask.hidden) return;
   if (e.target.closest && e.target.closest('.preview-actions, .view-controls, .warning-bar')) return;
   fitToView();
-  showToast(t('toast.centered'));
 });
 
 function handlePreviewClick(target) {
@@ -2493,7 +2491,6 @@ zoomOutBtn.addEventListener('click', () => zoomByButton(1/1.25));
 zoomResetBtn.addEventListener('click', () => {
   if (!currentSvg) return;
   fitToView();
-  showToast(t('toast.viewReset'));
 });
 window.addEventListener('resize', () => {
   invalidatePreviewRect();
