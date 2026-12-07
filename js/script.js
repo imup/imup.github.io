@@ -1145,7 +1145,7 @@ async function exportImage(width, height, format, whiteBg, scaleViewBox) {
     showToast(t('toast.imageExportFailed', { msg: err.message || '' }));
   }
 }
-/*
+
 function setFlex(el, grow, basis, minH) {
   el.style.flexGrow = String(grow);
   el.style.flexShrink = '1';
@@ -1165,7 +1165,10 @@ function applySplit() {
   const isMobile = window.innerWidth <= 480;
   const minEditor = isMobile ? 100 : 120;
   const minPreview = 80;
-  if (splitState === 'code-max') {
+  if (splitState === 'preview-max') {
+    setFlex(previewWrap, 100, '0', minPreview);
+    setFlex(editorEl, 0.001, minEditor + 'px', minEditor);
+  } else if (splitState === 'code-max') {
     setFlex(previewWrap, 0.001, minPreview + 'px', minPreview);
     setFlex(editorEl, 100, '0', minEditor);
   } else {
@@ -1212,10 +1215,11 @@ function onSplitterPointerMove(e) {
   const totalH = appRect.height - splitterH;
   if (totalH <= 0) return;
   const newPreviewH = splitStartH + delta;
-  const ratio = clamp(newPreviewH / totalH, 0.05, 0.95);
+  const ratio = clamp(newPreviewH / totalH, 0.02, 0.98);
   splitRatio = ratio; splitState = 'default';
   splitterGrips.forEach(g => {
-    g.classList.toggle('is-snap-code',    ratio >= 0.90);
+    g.classList.toggle('is-snap-preview', ratio >= 0.90);
+    g.classList.toggle('is-snap-code',    ratio <= 0.10);
   });
   applySplit();
 }
@@ -1229,9 +1233,12 @@ function onSplitterPointerUp(e) {
   document.body.style.cursor = '';
   document.body.style.userSelect = '';
   splitterGrips.forEach(g => g.classList.remove('is-snap-preview', 'is-snap-code'));
-  if (splitHasMoved) {
+    if (splitHasMoved) {
     lastSplitDownTime = 0; lastSplitDownY = 0; splitHasMoved = false;
     if (splitRatio >= 0.90) {
+      splitState = 'preview-max'; applySplit();
+      showToast(t('toolbar.previewMax'));
+    } else if (splitRatio <= 0.10) {
       splitState = 'code-max'; applySplit();
       showToast(t('toolbar.codeMax'));
     }
@@ -1248,8 +1255,8 @@ splitterEl.addEventListener('pointerdown', onSplitterPointerDown);
 splitterEl.addEventListener('pointermove', onSplitterPointerMove);
 splitterEl.addEventListener('pointerup', onSplitterPointerUp);
 splitterEl.addEventListener('pointercancel', onSplitterPointerUp);
-*/
 
+/*
 function setFlex(el, grow, basis, minH) {
   el.style.flexGrow = String(grow);
   el.style.flexShrink = '1';
@@ -1365,7 +1372,7 @@ splitterEl.addEventListener('pointerdown', onSplitterPointerDown);
 splitterEl.addEventListener('pointermove', onSplitterPointerMove);
 splitterEl.addEventListener('pointerup', onSplitterPointerUp);
 splitterEl.addEventListener('pointercancel', onSplitterPointerUp);
-
+*/
 function syncScroll() {
   const top = codeEl.scrollTop, left = codeEl.scrollLeft;
   highlightEl.scrollTop = top;
