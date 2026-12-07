@@ -17,7 +17,7 @@
       "closeWarning": "关闭警告",
       "externalRefWarning": "检测到外部引用：{refs}，导出 PNG 可能失败"
     },
-
+    
     "toolbar": {
       "undo": "撤销 (Ctrl+Z)",
       "undoAria": "撤销",
@@ -28,20 +28,18 @@
       "formatAria": "格式化代码",
       "more": "更多操作",
       "createShape": "创建形状",
-      "layoutRestored": "已恢复默认 80/20 布局",
+      "previewMax": "预览已最大化（双击拖动条恢复）",
       "codeMax": "代码已最大化（双击拖动条恢复）"
     },
 
     "menu": {
       "openSvg": "打开 SVG…",
       "insertImage": "插入图片…",
-      "copyPng": "复制 PNG 到剪贴板",
       "copySvg": "复制 SVG 源码",
       "savePng": "导出图片…",
       "saveSvg": "导出 SVG…",
       "wrap": "自动换行",
       "highlightLine": "高亮当前行",
-      "autoIndent": "自动缩进",
       "newCanvas": "新建画布",
       "resetExample": "恢复示例",
       "clearDraft": "清空草稿"
@@ -584,7 +582,7 @@
       "formatted": "代码已格式化",
       "formatFailed": "格式化失败：{msg}",
       "exampleRestored": "已恢复示例代码",
-      "draftCleared": "草稿已清空（当前编辑内容保留）",
+      "draftCleared": "草稿已清空",
       "blankCanvasCreated": "已新建空白画布",
       "blankCanvasConfirm": "当前画布有内容，确定新建画布？未保存的修改将丢失。",
       "fileTooLarge": "文件过大（{size}MB），上限 {max}MB",
@@ -606,9 +604,6 @@
       "imageSaved": "{ext} 已保存（{w} × {h}，{bg}）",
       "imageExportFailed": "图像导出失败：{msg}",
       "shareFailed": "分享失败：{msg}",
-      "viewReset": "视图已重置为适应窗口",
-      "centered": "已回中",
-      "noUndo": "没有可撤销的操作",
       "undone": "已撤销",
       "noRedo": "没有可重做的操作",
       "redone": "已重做",
@@ -674,20 +669,18 @@
       "formatAria": "Format Code",
       "more": "More Actions",
       "createShape": "Create Shape",
-      "layoutRestored": "Default 80/20 layout restored",
+      "previewMax": "Preview maximized (double-click the handle to restore)",
       "codeMax": "Code maximized (double-click the handle to restore)"
     },
 
     "menu": {
       "openSvg": "Open SVG…",
       "insertImage": "Insert Image…",
-      "copyPng": "Copy PNG to Clipboard",
       "copySvg": "Copy SVG Source",
       "savePng": "Export Image…",
       "saveSvg": "Export SVG…",
       "wrap": "Word Wrap",
       "highlightLine": "Highlight Current Line",
-      "autoIndent": "Auto Indent",
       "newCanvas": "New Canvas",
       "resetExample": "Restore Example",
       "clearDraft": "Clear Draft"
@@ -1252,8 +1245,6 @@
       "imageSaved": "{ext} saved ({w} × {h}, {bg})",
       "imageExportFailed": "Image export failed: {msg}",
       "shareFailed": "Share failed: {msg}",
-      "viewReset": "View reset to fit window",
-      "centered": "Centered",
       "noUndo": "Nothing to undo",
       "undone": "Undone",
       "noRedo": "Nothing to redo",
