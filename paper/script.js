@@ -25,9 +25,6 @@ const splitterGrip = $('splitterGrip');
 const editorWrap = $('editorWrap');
 const toastEl = $('toast');
 const btnSave = $('btnSave');
-const btnSaveSVG = $('btnSaveSVG');
-const btnOpenSVG = $('btnOpenSVG');
-const svgInput = $('svgInput');
 const btnReset = $('btnReset');
 const btnFormat = $('btnFormat');
 const btnWrapToggle = $('btnWrapToggle');
@@ -82,17 +79,6 @@ const errorModal = $('errorModal');
 const errorModalText = $('errorModalText');
 const errorModalCancel = $('errorModalCancel');
 const errorModalFix = $('errorModalFix');
-const exportImageModal = $('exportImageModal');
-const exportFormat = $('exportFormat');
-const exportScale = $('exportScale');
-const exportCustomSizeWrap = $('exportCustomSizeWrap');
-const exportWidth = $('exportWidth');
-const exportHeight = $('exportHeight');
-const exportBg = $('exportBg');
-const exportCustomBgWrap = $('exportCustomBgWrap');
-const exportBgColor = $('exportBgColor');
-const exportCancel = $('exportCancel');
-const exportConfirm = $('exportConfirm');
 const bgBtns = Array.from(document.querySelectorAll('.bg-btn'));
 
 let editor = null;
@@ -646,21 +632,10 @@ try {
 window.addEventListener('load', function() {
   var canvas = document.getElementById('myCanvas');
   paper.setup(canvas);
-  
-  function updateSize() {
-    if (window.paper && paper.view) {
-      paper.view.viewSize = new paper.Size(window.innerWidth, window.innerHeight);
-    }
-  }
-  
-  updateSize();
-  window.addEventListener('resize', updateSize);
-  
-  // 使用 ResizeObserver 解决父页面拖拽 splitter 实时调整预览区时画面不变的问题
-  if (window.ResizeObserver) {
-    var ro = new ResizeObserver(updateSize);
-    ro.observe(document.body);
-  }
+  paper.view.viewSize = new paper.Size(window.innerWidth, window.innerHeight);
+  window.addEventListener('resize', function() {
+    paper.view.viewSize = new paper.Size(window.innerWidth, window.innerHeight);
+  });
 });
 `;
 
@@ -709,15 +684,7 @@ function _startRecording() {
 function _stopRecording() { if (_recorder && _recorder.state !== 'inactive') { try { _recorder.stop(); } catch (_) {} } }
 window.addEventListener('message', function (e) {
   var cmd = e.data && e.data.type;
-  try { 
-    if (cmd === 'record-start') { _startRecording(); } 
-    else if (cmd === 'record-stop') { _stopRecording(); } 
-    else if (cmd === 'resize') {
-      if (window.paper && paper.view) {
-        paper.view.viewSize = new paper.Size(window.innerWidth, window.innerHeight);
-      }
-    }
-  } catch (_) {}
+  try { if (cmd === 'record-start') { _startRecording(); } else if (cmd === 'record-stop') { _stopRecording(); } } catch (_) {}
 });
 document.addEventListener('pointerdown', function (e) { try { _realParent.postMessage({ type: 'outside-click' }, '*'); } catch (_) {} }, { passive: true, capture: true });
 ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (evt) {
@@ -746,6 +713,7 @@ ${injectScript}
 ${previewExtras}
 <\/script>
 <script>
+// 延迟执行用户代码，确保 paper.setup 已完成
 window.addEventListener('load', function() {
   setTimeout(function() {
     try {
@@ -878,10 +846,40 @@ function fallbackDownloadBlob(blob, filename) {
   document.body.appendChild(a); a.click(); document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
+function capturePNG() {
+  let canvas = null;
+  try {
+    const doc = previewEl.contentDocument;
+    if (doc) canvas = doc.getElementById('myCanvas');
+  } catch (_) {}
+  if (!canvas) { showToast('无法获取画布，请稍后重试'); return; }
+  const filename = timestampFilename('sketch', 'png');
+  try {
+    const dataURL = canvas.toDataURL('image/png');
+    if (!dataURL || dataURL === 'data:,' || dataURL.length < 100) { showToast('画布过大，无法导出'); return; }
+    const blob = dataURLToBlob(dataURL);
+    if (isIOSDevice()) {
+      try {
+        const file = new File([blob], filename, { type: 'image/png' });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          navigator.share({ files: [file] }).catch((err) => {
+            if (err && err.name === 'AbortError') return;
+            fallbackDownloadBlob(blob, filename);
+          });
+          return;
+        }
+      } catch (_) {}
+    }
+    fallbackDownloadBlob(blob, filename);
+  } catch (err) {
+    if (err && err.name === 'SecurityError') showToast('画布被跨域资源污染，无法导出');
+    else showToast('保存 PNG 失败：' + (err && err.message || '未知错误'));
+  }
+}
 function legacyDownload(blob, filename) { fallbackDownloadBlob(blob, filename); }
 function guessMime(filename, fallback) {
   const ext = String(filename).split('.').pop().toLowerCase();
-  const map = { html: 'text/html', htm: 'text/html', mp4: 'video/mp4', webm: 'video/webm', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', svg: 'image/svg+xml' };
+  const map = { html: 'text/html', htm: 'text/html', mp4: 'video/mp4', webm: 'video/webm', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg' };
   return map[ext] || fallback || 'application/octet-stream';
 }
 function shareOrDownload(blob, filename, onDone) {
@@ -1041,8 +1039,6 @@ function onSplitMove(e) {
   const totalH = appRect.height - splitterH;
   splitRatio = clamp((splitStartH + dy) / totalH, 0, 1);
   applySplit();
-  // [NEW] 拖拽时实时通知 iframe 刷新画布尺寸
-  postToIframe('resize');
 }
 function onSplitUp(e) {
   if (!splitDragging) return;
@@ -1314,149 +1310,6 @@ aiModalDelete.addEventListener('click', () => {
 aiModalTest.addEventListener('click', testAIConnection);
 aiModalEndpoint.addEventListener('input', updateTestBtnState);
 aiModalApiKey.addEventListener('input', updateTestBtnState);
-
-// ================= 导出图片弹窗逻辑 =================
-function showExportImageModal() {
-  let canvas = null;
-  try {
-    const doc = previewEl.contentDocument;
-    if (doc) canvas = doc.getElementById('myCanvas');
-  } catch (_) {}
-  if (!canvas) { showToast('无法获取画布，请稍后重试'); return; }
-
-  exportScale.value = '1';
-  exportCustomSizeWrap.style.display = 'none';
-  exportBg.value = 'transparent';
-  exportCustomBgWrap.style.display = 'none';
-  exportWidth.value = canvas.width;
-  exportHeight.value = canvas.height;
-  exportFormat.value = 'image/png';
-
-  exportImageModal.hidden = false;
-}
-
-exportScale.addEventListener('change', () => {
-  if (exportScale.value === 'custom') {
-    exportCustomSizeWrap.style.display = 'flex';
-    let canvas = previewEl.contentDocument.getElementById('myCanvas');
-    exportWidth.value = canvas.width;
-    exportHeight.value = canvas.height;
-  } else {
-    exportCustomSizeWrap.style.display = 'none';
-  }
-});
-
-exportBg.addEventListener('change', () => {
-  if (exportBg.value === 'custom') {
-    exportCustomBgWrap.style.display = 'block';
-  } else {
-    exportCustomBgWrap.style.display = 'none';
-  }
-});
-
-exportFormat.addEventListener('change', () => {
-  if (exportFormat.value === 'image/jpeg' && exportBg.value === 'transparent') {
-    exportBg.value = '#ffffff';
-    exportCustomBgWrap.style.display = 'none';
-  }
-});
-
-exportCancel.addEventListener('click', () => { exportImageModal.hidden = true; });
-
-exportConfirm.addEventListener('click', () => {
-  let canvas = null;
-  try { canvas = previewEl.contentDocument.getElementById('myCanvas'); } catch (_) {}
-  if (!canvas) return;
-  
-  const format = exportFormat.value;
-  const scaleMode = exportScale.value;
-  const bg = exportBg.value === 'custom' ? exportBgColor.value : exportBg.value;
-
-  let targetW = canvas.width;
-  let targetH = canvas.height;
-
-  if (scaleMode === 'custom') {
-    targetW = Math.max(1, parseInt(exportWidth.value) || canvas.width);
-    targetH = Math.max(1, parseInt(exportHeight.value) || canvas.height);
-  } else {
-    const factor = parseFloat(scaleMode);
-    targetW = Math.round(canvas.width * factor);
-    targetH = Math.round(canvas.height * factor);
-  }
-
-  const tempCanvas = document.createElement('canvas');
-  tempCanvas.width = targetW;
-  tempCanvas.height = targetH;
-  const ctx = tempCanvas.getContext('2d');
-
-  if (format !== 'image/jpeg' && bg === 'transparent') {
-    ctx.clearRect(0, 0, targetW, targetH);
-  } else {
-    ctx.fillStyle = bg === 'transparent' ? '#ffffff' : bg;
-    ctx.fillRect(0, 0, targetW, targetH);
-  }
-
-  ctx.drawImage(canvas, 0, 0, targetW, targetH);
-
-  try {
-    let ext = 'png';
-    if (format === 'image/jpeg') ext = 'jpg';
-    if (format === 'image/webp') ext = 'webp';
-    const filename = timestampFilename('sketch', ext);
-    const dataURL = tempCanvas.toDataURL(format, 0.9);
-    const blob = dataURLToBlob(dataURL);
-    shareOrDownload(blob, filename, () => {});
-    exportImageModal.hidden = true;
-  } catch (err) {
-    if (err && err.name === 'SecurityError') showToast('画布被跨域资源污染，无法导出');
-    else showToast('保存失败：' + (err && err.message || '未知错误'));
-  }
-});
-
-// ================= SVG 导入导出 =================
-btnSaveSVG.addEventListener('click', () => {
-  closeAllMenus();
-  let paper = null;
-  try { paper = previewEl.contentWindow.paper; } catch (_) {}
-  if (!paper || !paper.project) { showToast('画布尚未就绪'); return; }
-  
-  try {
-    const svgString = paper.project.exportSVG({ asString: true });
-    const blob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
-    const filename = timestampFilename('sketch', 'svg');
-    shareOrDownload(blob, filename, () => {});
-  } catch (err) {
-    showToast('导出 SVG 失败：' + (err && err.message || '未知错误'));
-  }
-});
-
-btnOpenSVG.addEventListener('click', () => {
-  closeAllMenus();
-  svgInput.value = '';
-  svgInput.click();
-});
-
-svgInput.addEventListener('change', (e) => {
-  const file = e.target.files[0];
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = (ev) => {
-    const svgText = ev.target.result;
-    const hasCode = editor.getValue().trim().length > 0;
-    const isReplace = !hasCode || confirm('当前编辑器已有代码。点击“确定”将替换当前代码，点击“取消”将追加到末尾。');
-    
-    const codeTemplate = `// 导入 SVG\nconst svgString = \`\n${svgText.replace(/`/g, '\\`')}\n\`;\nconst svgItem = paper.project.importSVG(svgString);\n// 调整 SVG 位置至屏幕中央\nsvgItem.position = paper.view.center;\n`;
-
-    if (isReplace) {
-      editor.setValue(codeTemplate);
-    } else {
-      editor.replaceRange('\n\n' + codeTemplate, { line: editor.lineCount(), ch: 0 });
-    }
-    saveDraft();
-    runCode();
-  };
-  reader.readAsText(file);
-});
 
 // ================= 错误弹窗逻辑 =================
 errorModalCancel.addEventListener('click', () => {
@@ -1840,7 +1693,6 @@ aiInput.addEventListener('keydown', (e) => {
 });
 
 btnSave.addEventListener('click', () => { closeAllMenus(); saveHTML(); });
-btnSavePNG.addEventListener('click', () => { closeAllMenus(); showExportImageModal(); });
 btnReset.addEventListener('click', () => {
   closeAllMenus();
   if (isRecording) { showToast('录制中，无法重置'); return; }
@@ -1851,6 +1703,7 @@ btnFormat.addEventListener('click', () => { closeAllMenus(); formatCode(); });
 btnWrapToggle.addEventListener('click', () => { setWrap(!wrapEnabled); closeAllMenus(); });
 btnAutoPreviewToggle.addEventListener('click', () => { setAutoPreview(!autoPreviewEnabled); closeAllMenus(); });
 btnClearCode.addEventListener('click', () => { closeAllMenus(); clearCode(); });
+btnSavePNG.addEventListener('click', () => { closeAllMenus(); capturePNG(); });
 btnRecordMP4.addEventListener('click', () => { closeAllMenus(); handleRecordClick(); });
 btnDiscardRecord.addEventListener('click', (e) => {
   e.stopPropagation();
