@@ -46,7 +46,6 @@
         <button id="menuInsertImage" type="button" role="menuitem" data-i18n="menu.insertImage">插入图片…</button>
         
         <div class="dropdown__sep"></div>
-        <button id="menuCopyPng" type="button" role="menuitem" data-i18n="menu.copyPng">复制 PNG 到剪贴板</button>
         <button id="menuCopySvg" type="button" role="menuitem" data-i18n="menu.copySvg">复制 SVG 源码</button>
         <div class="dropdown__sep"></div>
         <button id="menuSavePng" type="button" role="menuitem" data-i18n="menu.savePng">导出图片…</button>
@@ -187,15 +186,12 @@
           </svg>
         </button>
         
-        <div id="editorMenu" class="dropdown dropdown--dark" hidden role="menu">
+        <div id="editorMenu" class="dropdown" hidden role="menu">
           <button id="menuWrap" type="button" role="menuitemcheckbox" aria-checked="false">
             <span class="dropdown__check">✓</span><span data-i18n="menu.wrap">自动换行</span>
           </button>
           <button id="menuHighlightLine" type="button" role="menuitemcheckbox" aria-checked="true">
             <span class="dropdown__check">✓</span><span data-i18n="menu.highlightLine">高亮当前行</span>
-          </button>
-          <button id="menuAutoIndent" type="button" role="menuitemcheckbox" aria-checked="true">
-            <span class="dropdown__check">✓</span><span data-i18n="menu.autoIndent">自动缩进</span>
           </button>
           <div class="dropdown__sep"></div>
           <button id="menuNewBlankCanvas" type="button" role="menuitem" data-i18n="menu.newCanvas">新建画布</button>
