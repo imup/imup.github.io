@@ -1162,116 +1162,6 @@ function scheduleApplyViewAfterSplit() {
   });
 }
 function applySplit() {
-  const isMobile = window.innerWidth <= 480;
-  const minEditor = isMobile ? 100 : 120;
-  const minPreview = 80;
-  if (splitState === 'preview-max') {
-    setFlex(previewWrap, 100, '0', minPreview);
-    setFlex(editorEl, 0.001, minEditor + 'px', minEditor);
-  } else if (splitState === 'code-max') {
-    setFlex(previewWrap, 0.001, minPreview + 'px', minPreview);
-    setFlex(editorEl, 100, '0', minEditor);
-  } else {
-    setFlex(previewWrap, splitRatio * 100, '0', minPreview);
-    setFlex(editorEl, (1 - splitRatio) * 100, '0', minEditor);
-  }
-  scheduleApplyViewAfterSplit();
-}
-let isSplitting = false, pointerCaptured = false, splitHasMoved = false;
-let splitStartY = 0, splitStartH = 0;
-let lastSplitDownTime = 0, lastSplitDownY = 0;
-const DBLCLICK_INTERVAL = 350;
-const DBLCLICK_DISTANCE = 10;
-function getPreviewHeight() { return previewWrap.getBoundingClientRect().height; }
-function onSplitterPointerDown(e) {
-  if (e.target.closest('.tool-btn') || e.target.closest('.dropdown') || e.target.closest('.anim-controls')) return;
-  if (e.pointerType === 'mouse' && e.button !== 0) return;
-  const now = Date.now();
-  if (now - lastSplitDownTime < DBLCLICK_INTERVAL &&
-      Math.abs(e.clientY - lastSplitDownY) < DBLCLICK_DISTANCE) {
-    lastSplitDownTime = 0; lastSplitDownY = 0; isSplitting = false;
-    if (pointerCaptured) {
-      try { splitterEl.releasePointerCapture(e.pointerId); } catch(_) {}
-      pointerCaptured = false;
-    }
-    resetSplitToDefault();
-    return;
-  }
-  lastSplitDownTime = now; lastSplitDownY = e.clientY;
-  isSplitting = true; splitHasMoved = false;
-  splitStartY = e.clientY; splitStartH = getPreviewHeight();
-  try { splitterEl.setPointerCapture(e.pointerId); } catch(_) {}
-  pointerCaptured = true;
-  document.body.style.cursor = 'ns-resize';
-  document.body.style.userSelect = 'none';
-}
-function onSplitterPointerMove(e) {
-  if (!isSplitting) return;
-  const delta = e.clientY - splitStartY;
-  if (!splitHasMoved && Math.abs(delta) < 3) return;
-  splitHasMoved = true;
-  const appRect = appEl.getBoundingClientRect();
-  const splitterH = splitterEl.getBoundingClientRect().height;
-  const totalH = appRect.height - splitterH;
-  if (totalH <= 0) return;
-  const newPreviewH = splitStartH + delta;
-  const ratio = clamp(newPreviewH / totalH, 0.02, 0.98);
-  splitRatio = ratio; splitState = 'default';
-  splitterGrips.forEach(g => {
-    g.classList.toggle('is-snap-preview', ratio >= 0.90);
-    g.classList.toggle('is-snap-code',    ratio <= 0.10);
-  });
-  applySplit();
-}
-function onSplitterPointerUp(e) {
-  if (!isSplitting) return;
-  isSplitting = false;
-  if (pointerCaptured) {
-    try { splitterEl.releasePointerCapture(e.pointerId); } catch(_) {}
-    pointerCaptured = false;
-  }
-  document.body.style.cursor = '';
-  document.body.style.userSelect = '';
-  splitterGrips.forEach(g => g.classList.remove('is-snap-preview', 'is-snap-code'));
-    if (splitHasMoved) {
-    lastSplitDownTime = 0; lastSplitDownY = 0; splitHasMoved = false;
-    if (splitRatio >= 0.90) {
-      splitState = 'preview-max'; applySplit();
-      showToast(t('toolbar.previewMax'));
-    } else if (splitRatio <= 0.10) {
-      splitState = 'code-max'; applySplit();
-      showToast(t('toolbar.codeMax'));
-    }
-    return;
-  }
-  splitHasMoved = false;
-}
-function resetSplitToDefault() {
-  splitState = 'default'; splitRatio = 0.8;
-  applySplit();
-}
-splitterEl.addEventListener('pointerdown', onSplitterPointerDown);
-splitterEl.addEventListener('pointermove', onSplitterPointerMove);
-splitterEl.addEventListener('pointerup', onSplitterPointerUp);
-splitterEl.addEventListener('pointercancel', onSplitterPointerUp);
-
-/*
-function setFlex(el, grow, basis, minH) {
-  el.style.flexGrow = String(grow);
-  el.style.flexShrink = '1';
-  el.style.flexBasis = basis || '0';
-  el.style.minHeight = (minH || 0) + 'px';
-}
-let splitViewRafId = 0;
-function scheduleApplyViewAfterSplit() {
-  if (splitViewRafId) return;
-  splitViewRafId = requestAnimationFrame(() => {
-    splitViewRafId = 0;
-    invalidatePreviewRect();
-    if (currentSvg) applyPreviewTransform();
-  });
-}
-function applySplit() {
   if (splitState === 'preview-max') {
     setFlex(previewWrap, 100, '0', 0);
     setFlex(editorEl, 0, '0', 0);
@@ -1322,7 +1212,7 @@ function onSplitterPointerMove(e) {
   const totalH = appRect.height - splitterH;
   if (totalH <= 0) return;
 
-  const SNAP_THRESHOLD = 20;
+  const SNAP_THRESHOLD = 30;
   const rawPreviewH = splitStartH + delta;
   const snapToCode    = rawPreviewH <= SNAP_THRESHOLD;
   const snapToPreview = (totalH - rawPreviewH) <= SNAP_THRESHOLD;
@@ -1371,7 +1261,7 @@ splitterEl.addEventListener('pointerdown', onSplitterPointerDown);
 splitterEl.addEventListener('pointermove', onSplitterPointerMove);
 splitterEl.addEventListener('pointerup', onSplitterPointerUp);
 splitterEl.addEventListener('pointercancel', onSplitterPointerUp);
-*/
+
 function syncScroll() {
   const top = codeEl.scrollTop, left = codeEl.scrollLeft;
   highlightEl.scrollTop = top;
