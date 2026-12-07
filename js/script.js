@@ -2336,6 +2336,7 @@ document.addEventListener('click', e => {
   if (!e.target.closest('#btnAIModelPlus, #aiModelPopup')) {
     if (!aiModelPopup.hidden) aiModelPopup.hidden = true;
   }
+  closeFilterPicker();
   closeAnimAddMenu();
   closeCreateShapeMenu();
 });
