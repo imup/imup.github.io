@@ -19,7 +19,6 @@ const btnPreviewMenu = $('btnPreviewMenu');
 const previewMenu    = $('previewMenu');
 const menuOpenSvg    = $('menuOpenSvg');
 const menuInsertImage= $('menuInsertImage');
-const menuCopyPng    = $('menuCopyPng');
 const menuCopySvg    = $('menuCopySvg');
 const menuSavePng    = $('menuSavePng');
 const menuSaveSvg    = $('menuSaveSvg');
@@ -30,7 +29,6 @@ const btnEditorMenu = $('btnEditorMenu');
 const editorMenu    = $('editorMenu');
 const menuWrap      = $('menuWrap');
 const menuHighlightLine = $('menuHighlightLine');
-const menuAutoIndent = $('menuAutoIndent');
 const menuNewBlankCanvas = $('menuNewBlankCanvas');
 const menuResetExample = $('menuResetExample');
 const menuClearDraft = $('menuClearDraft');
@@ -108,7 +106,6 @@ let isWrapMode   = false;
 let splitState = 'default';
 let splitRatio = 0.8;
 let highlightCurrentLineEnabled = true;
-let autoIndentEnabled = true;
 let isFitMode = true;
 let animState = 'playing';
 const imageImportState = {
@@ -207,7 +204,7 @@ function hideWarning() { warningBar.hidden = true; }
 function updateButtons() {
   const ok = !!currentSvg;
   btnPreviewMenu.disabled = !ok;
-  [menuCopyPng, menuCopySvg, menuSavePng, menuSaveSvg]
+  [menuCopySvg, menuSavePng, menuSaveSvg]
     .forEach(b => b.disabled = !ok);
 }
 function loadSavedTheme() {
@@ -1168,7 +1165,10 @@ function applySplit() {
   const isMobile = window.innerWidth <= 480;
   const minEditor = isMobile ? 100 : 120;
   const minPreview = 80;
-  if (splitState === 'code-max') {
+  if (splitState === 'preview-max') {
+    setFlex(previewWrap, 100, '0', minPreview);
+    setFlex(editorEl, 0.001, minEditor + 'px', minEditor);
+  } else if (splitState === 'code-max') {
     setFlex(previewWrap, 0.001, minPreview + 'px', minPreview);
     setFlex(editorEl, 100, '0', minEditor);
   } else {
@@ -1176,6 +1176,7 @@ function applySplit() {
     setFlex(editorEl, (1 - splitRatio) * 100, '0', minEditor);
   }
   scheduleApplyViewAfterSplit();
+}
 }
 let isSplitting = false, pointerCaptured = false, splitHasMoved = false;
 let splitStartY = 0, splitStartH = 0;
@@ -1215,10 +1216,11 @@ function onSplitterPointerMove(e) {
   const totalH = appRect.height - splitterH;
   if (totalH <= 0) return;
   const newPreviewH = splitStartH + delta;
-  const ratio = clamp(newPreviewH / totalH, 0.05, 0.95);
+  const ratio = clamp(newPreviewH / totalH, 0.02, 0.98);
   splitRatio = ratio; splitState = 'default';
   splitterGrips.forEach(g => {
-    g.classList.toggle('is-snap-code',    ratio >= 0.90);
+    g.classList.toggle('is-snap-preview', ratio >= 0.90);
+    g.classList.toggle('is-snap-code',    ratio <= 0.10);
   });
   applySplit();
 }
@@ -1232,9 +1234,12 @@ function onSplitterPointerUp(e) {
   document.body.style.cursor = '';
   document.body.style.userSelect = '';
   splitterGrips.forEach(g => g.classList.remove('is-snap-preview', 'is-snap-code'));
-  if (splitHasMoved) {
+    if (splitHasMoved) {
     lastSplitDownTime = 0; lastSplitDownY = 0; splitHasMoved = false;
     if (splitRatio >= 0.90) {
+      splitState = 'preview-max'; applySplit();
+      showToast(t('toolbar.previewMax'));
+    } else if (splitRatio <= 0.10) {
       splitState = 'code-max'; applySplit();
       showToast(t('toolbar.codeMax'));
     }
@@ -2028,7 +2033,7 @@ codeEl.addEventListener('keydown', e => {
     }
   }
   if (e.key === 'Tab') { e.preventDefault(); handleTab(e); return; }
-  if (e.key === 'Enter' && autoIndentEnabled && !e.isComposing) { e.preventDefault(); handleEnterIndent(); return; }
+  if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); handleEnterIndent(); return; }
 });
 document.addEventListener('selectionchange', () => {
   if (document.activeElement === codeEl) updateCurrentLineHighlight();
@@ -2096,7 +2101,6 @@ btnFormat.addEventListener('click', () => {
 });
 menuOpenSvg.addEventListener('click', () => { closeAllMenus(); fileInput.click(); });
 menuInsertImage.addEventListener('click', () => { closeAllMenus(); imageFileInput.click(); });
-menuCopyPng.addEventListener('click', () => { closeAllMenus(); copyPNGImage(); });
 menuCopySvg.addEventListener('click', () => { closeAllMenus(); copySVGCode(); });
 menuSavePng.addEventListener('click', () => { closeAllMenus(); openExportModal('png'); });
 menuSaveSvg.addEventListener('click', () => { closeAllMenus(); openExportModal('svg'); });
@@ -2117,12 +2121,6 @@ menuHighlightLine.addEventListener('click', e => {
   highlightCurrentLineEnabled = !highlightCurrentLineEnabled;
   menuHighlightLine.setAttribute('aria-checked', String(highlightCurrentLineEnabled));
   updateCurrentLineHighlight();
-  closeAllMenus();
-});
-menuAutoIndent.addEventListener('click', e => {
-  e.stopPropagation();
-  autoIndentEnabled = !autoIndentEnabled;
-  menuAutoIndent.setAttribute('aria-checked', String(autoIndentEnabled));
   closeAllMenus();
 });
 menuNewBlankCanvas.addEventListener('click', () => {
