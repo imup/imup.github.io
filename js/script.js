@@ -88,6 +88,29 @@ const attrPanelClose       = $('attrPanelClose');
 const attrPanelLocate      = $('attrPanelLocate');
 const attrPanelCanvasBtn   = $('attrPanelCanvasBtn');
 
+/* ===== AI DOM 引用 ===== */
+const btnAI                 = $('btnAI');
+const aiPane                = $('aiPane');
+const aiMessagesEl          = $('aiMessages');
+const aiInput               = $('aiInput');
+const btnAISend             = $('btnAISend');
+const btnAIModelPlus        = $('btnAIModelPlus');
+const aiModelPopup          = $('aiModelPopup');
+const aiModalMask           = $('aiModalMask');
+const aiModalTitle          = $('aiModalTitle');
+const aiModalDisplayNameRow = $('aiModalDisplayNameRow');
+const aiModalDisplayName    = $('aiModalDisplayName');
+const aiModalEndpoint       = $('aiModalEndpoint');
+const aiModalModelId        = $('aiModalModelId');
+const aiModalApiKey         = $('aiModalApiKey');
+const aiModalTools          = $('aiModalTools');
+const aiModalTestResult     = $('aiModalTestResult');
+const aiModalDelete         = $('aiModalDelete');
+const aiModalTest           = $('aiModalTest');
+const aiModalCancel         = $('aiModalCancel');
+const aiModalSave           = $('aiModalSave');
+const codeAreaEl            = $('codeArea');
+
 let content       = null;
 let CONFIG        = null;
 let contentLoaded = false;
@@ -134,6 +157,75 @@ const SNAPSHOT_DEBOUNCE_MS     = 500;
 const SNAPSHOT_MERGE_WINDOW_MS = SNAPSHOT_DEBOUNCE_MS;
 const THEME_KEY  = 'svg-editor.theme.v1';
 const LOCALE_KEY = 'svg-editor.locale.v1';
+
+/* ===== AI 助手常量 ===== */
+const AI_STORE_KEY = 'svg-editor.ai.v1';
+const AI_HISTORY_LIMIT = 10;
+
+const AI_PRESETS = {
+  deepseek: { label: 'DeepSeek', endpoint: 'https://api.deepseek.com/v1/chat/completions', model: 'deepseek-chat', tools: true },
+  openai:   { label: 'ChatGPT',  endpoint: 'https://api.openai.com/v1/chat/completions',     model: 'gpt-4o-mini',   tools: true },
+  gemini:   { label: 'Gemini',   endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', model: 'gemini-2.5-flash', tools: true },
+  custom:   { label: '自定义',   endpoint: '', model: '', tools: false }
+};
+
+const AI_TOOLS = [
+  {
+    type: 'function',
+    function: {
+      name: 'write_svg',
+      description: '用新的完整 SVG 源码替换编辑器全部内容。适用于从零生成、或大范围重写。',
+      parameters: {
+        type: 'object',
+        properties: {
+          code: { type: 'string', description: '完整的 SVG 源码，必须包含 <svg xmlns="..." viewBox="...">根标签，不要用 markdown 包裹' },
+          explanation: { type: 'string', description: '一两句话说明实现效果' }
+        },
+        required: ['code', 'explanation']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'append_svg',
+      description: '在当前 SVG 的 </svg> 结束标签之前追加图形元素。适用于用户明确说"追加""再加一段""在末尾添加"时。',
+      parameters: {
+        type: 'object',
+        properties: {
+          code: { type: 'string', description: '要追加的 SVG 元素片段（如 <circle>、<g>），不要包含 <svg> 根标签，不要 markdown 包裹' }
+        },
+        required: ['code']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'replace_selection',
+      description: '替换编辑器中当前选中的 SVG 代码。适用于局部修改或修复错误。',
+      parameters: {
+        type: 'object',
+        properties: {
+          code: { type: 'string', description: '替换后的 SVG 代码片段，不要 markdown 包裹' }
+        },
+        required: ['code']
+      }
+    }
+  }
+];
+
+const ICON_AI = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="currentColor" stroke="none"><path d="M12 3L13.8 9.2L20 11L13.8 12.8L12 19L10.2 12.8L4 11L10.2 9.2L12 3Z"/></svg>';
+const ICON_CODE = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="currentColor" stroke="none"><path d="M9.4 16.6L4.8 12l4.6-4.6L8 6l-6 6 6 6 1.4-1.4zm5.2 0l4.6-4.6-4.6-4.6L16 6l6 6-6 6-1.4-1.4z"/></svg>';
+
+let aiConfig = { configs: {}, current: null };
+let aiHistory = [];
+let aiSending = false;
+let editingAIModelId = null;
+let modalTestAbort = null;
+let sessionSelectionStart = null;
+let sessionSelectionEnd = null;
+
 const ANIM_ICON_PLAY = '<polygon points="7,5 19,12 7,19"/>';
 const ANIM_ICON_LOOP = '<path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>';
 const ANIM_ICON_STOP = '<rect x="6" y="6" width="12" height="12" rx="1.5"/>';
@@ -2088,6 +2180,62 @@ btnCreateShape.addEventListener('click', e => {
   if (createShapeMenuEl) closeCreateShapeMenu();
   else openCreateShapeMenu(btnCreateShape);
 });
+
+/*  AI事件绑定  */
+btnAI.addEventListener('click', () => {
+  if (aiPane.hidden) openAIPanel();
+  else closeAIPanel();
+});
+
+btnAIModelPlus.addEventListener('pointerdown', (e) => { e.preventDefault(); });
+btnAIModelPlus.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const willShow = aiModelPopup.hidden;
+  aiModelPopup.hidden = !willShow;
+  if (willShow) { renderAIModelList(); positionAIModelPopup(); }
+});
+
+btnAISend.addEventListener('click', () => sendAIMessage());
+aiInput.addEventListener('input', function () {
+  this.style.height = '32px';
+  this.style.height = Math.min(this.scrollHeight, 120) + 'px';
+});
+aiInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendAIMessage(); }
+});
+
+aiModalCancel.addEventListener('click', closeAISettings);
+aiModalSave.addEventListener('click', () => {
+  const id = editingAIModelId;
+  if (!id) return;
+  const endpoint = aiModalEndpoint.value.trim();
+  const model = aiModalModelId.value.trim();
+  const apiKey = aiModalApiKey.value.trim();
+  if (!endpoint) { showToast('请填写 API Endpoint'); return; }
+  if (!apiKey) { showToast('请填写 API Key'); return; }
+  const conf = { endpoint, model, apiKey, tools: !!aiModalTools.checked };
+  if (id === 'custom') conf.displayName = aiModalDisplayName.value.trim() || '自定义';
+  aiConfig.configs[id] = conf;
+  aiConfig.current = id;
+  saveAIConfig();
+  closeAISettings();
+  updateSendState();
+});
+aiModalDelete.addEventListener('click', () => {
+  const id = editingAIModelId;
+  if (!id) return;
+  if (!confirm('删除「' + getModelLabel(id) + '」的配置？')) return;
+  delete aiConfig.configs[id];
+  if (aiConfig.current === id) aiConfig.current = null;
+  saveAIConfig();
+  closeAISettings();
+  updateSendState();
+});
+aiModalTest.addEventListener('click', testAIConnection);
+aiModalEndpoint.addEventListener('input', updateTestBtnState);
+aiModalApiKey.addEventListener('input', updateTestBtnState);
+aiModalMask.addEventListener('click', (e) => { if (e.target === aiModalMask) closeAISettings(); });
+
 if (btnAnimCycle) btnAnimCycle.addEventListener('click', cycleAnimState);
 btnUndo.addEventListener('click', undo);
 btnRedo.addEventListener('click', redo);
@@ -2165,6 +2313,7 @@ menuThemeToggle.addEventListener('click', () => {
   closeAllMenus();
   applyTheme(currentTheme === 'dark' ? 'light' : 'dark');
 });
+/*
 document.addEventListener('click', e => {
   if (!e.target.closest('#previewActions')) {
     previewMenu.hidden = true; btnPreviewMenu.setAttribute('aria-expanded', 'false');
@@ -2176,6 +2325,22 @@ document.addEventListener('click', e => {
   closeAnimAddMenu();
   closeCreateShapeMenu();
 });
+*/
+document.addEventListener('click', e => {
+  if (!e.target.closest('#previewActions')) {
+    previewMenu.hidden = true; btnPreviewMenu.setAttribute('aria-expanded', 'false');
+  }
+  if (!e.target.closest('#editorActions')) {
+    editorMenu.hidden = true; btnEditorMenu.setAttribute('aria-expanded', 'false');
+  }
+  if (!e.target.closest('#btnAIModelPlus, #aiModelPopup')) {
+    if (!aiModelPopup.hidden) aiModelPopup.hidden = true;
+  }
+  closeAnimAddMenu();
+  closeCreateShapeMenu();
+});
+
+/*
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   if (createShapeMenuEl) { closeCreateShapeMenu(); return; }
@@ -2191,6 +2356,29 @@ document.addEventListener('keydown', e => {
     if (cancelBtn) { cancelBtn.click(); return; }
   }
   
+  if (!imageConfigMask.hidden) { closeImageConfigModal(); return; }
+  if (!modalMask.hidden) { closeExportModal(); return; }
+  if (attrPanelOpen) { clearSelection(); return; }
+  closeAllMenus();
+});
+*/
+
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (!aiModalMask.hidden) { closeAISettings(); return; }
+  if (!aiModelPopup.hidden) { aiModelPopup.hidden = true; return; }
+  if (createShapeMenuEl) { closeCreateShapeMenu(); return; }
+  if (filterPickerEl) { closeFilterPicker(); return; }
+  if (markerPickerEl) { closeMarkerPicker(); return; }
+  if (colorPopoverEl) { closeColorPopover(); return; }
+  if (gradientEditorMask) {
+    const cancelBtn = gradientEditorMask.querySelector('[data-action="cancel"]');
+    if (cancelBtn) { cancelBtn.click(); return; }
+  }
+  if (filterEditorMask) {
+    const cancelBtn = filterEditorMask.querySelector('[data-action="cancel"]');
+    if (cancelBtn) { cancelBtn.click(); return; }
+  }
   if (!imageConfigMask.hidden) { closeImageConfigModal(); return; }
   if (!modalMask.hidden) { closeExportModal(); return; }
   if (attrPanelOpen) { clearSelection(); return; }
@@ -6224,6 +6412,498 @@ if (window.visualViewport) {
   document.addEventListener('gesturechange', preventGesture, { passive: false });
   document.addEventListener('gestureend',    preventGesture, { passive: false });
 })();
+
+/* AI 助手 */
+function loadAIConfig() {
+  try {
+    const raw = localStorage.getItem(AI_STORE_KEY);
+    if (!raw) return;
+    const d = JSON.parse(raw);
+    if (!d || !d.configs) return;
+    Object.keys(AI_PRESETS).forEach(id => {
+      const c = d.configs[id];
+      if (c && c.apiKey) aiConfig.configs[id] = c;
+    });
+    if (d.current && aiConfig.configs[d.current]) aiConfig.current = d.current;
+  } catch (_) {}
+}
+function saveAIConfig() {
+  try { localStorage.setItem(AI_STORE_KEY, JSON.stringify(aiConfig)); } catch (_) {}
+}
+function isAIConfigured(id) {
+  if (!id) return false;
+  const c = aiConfig.configs[id];
+  return !!(c && c.apiKey);
+}
+function getModelLabel(id) {
+  const conf = aiConfig.configs[id];
+  if (id === 'custom' && conf && conf.displayName) return conf.displayName;
+  return AI_PRESETS[id] ? AI_PRESETS[id].label : id;
+}
+
+function openAIPanel() {
+  aiPane.hidden = false;
+  codeAreaEl.hidden = true;
+  gutterEl.hidden = true;
+  btnAI.innerHTML = ICON_CODE;
+  btnAI.classList.add('is-active');
+  btnAI.title = '代码编辑';
+  btnAI.setAttribute('aria-label', '代码编辑');
+  updateSendState();
+  setTimeout(() => { try { aiInput.focus(); } catch (_) {} }, 80);
+}
+function closeAIPanel() {
+  aiPane.hidden = true;
+  codeAreaEl.hidden = false;
+  gutterEl.hidden = false;
+  btnAI.innerHTML = ICON_AI;
+  btnAI.classList.remove('is-active');
+  btnAI.title = 'AI 助手';
+  btnAI.setAttribute('aria-label', 'AI 助手');
+  try { aiInput.blur(); } catch (_) {}
+  syncScroll();
+}
+function updateSendState() {
+  btnAISend.disabled = aiSending || !isAIConfigured(aiConfig.current);
+}
+
+function appendAIMsg(role, text) {
+  const div = document.createElement('div');
+  div.className = 'ai-msg ai-msg--' + role;
+  div.textContent = text;
+  aiMessagesEl.appendChild(div);
+  aiMessagesEl.scrollTop = aiMessagesEl.scrollHeight;
+  return div;
+}
+function clearAIEmptyHint() {
+  const empty = aiMessagesEl.querySelector('.ai-empty');
+  if (empty) empty.remove();
+}
+function appendAIResult(code, explanation) {
+  const wrap = document.createElement('div');
+  wrap.className = 'ai-msg ai-msg--ai';
+  if (explanation) {
+    const desc = document.createElement('div');
+    desc.textContent = explanation;
+    desc.style.marginBottom = '6px';
+    wrap.appendChild(desc);
+  }
+  const box = document.createElement('div');
+  box.className = 'ai-result';
+  const pre = document.createElement('pre');
+  pre.className = 'ai-result__code';
+  pre.innerHTML = '<code>' + highlightXML(code) + '</code>';
+  box.appendChild(pre);
+
+  const actions = document.createElement('div');
+  actions.className = 'ai-result__actions';
+
+  const applyBtn = document.createElement('button');
+  applyBtn.type = 'button';
+  applyBtn.className = 'ai-result__btn ai-result__btn--primary';
+  applyBtn.textContent = '应用到编辑器';
+  applyBtn.addEventListener('click', () => {
+    try {
+      applyAICode(code);
+      closeAIPanel();
+      showToast('已应用到编辑器');
+    } catch (err) { showToast(err.message); }
+  });
+  actions.appendChild(applyBtn);
+
+  const copyBtn = document.createElement('button');
+  copyBtn.type = 'button';
+  copyBtn.className = 'ai-result__btn';
+  copyBtn.textContent = '复制';
+  copyBtn.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(code); showToast('已复制'); }
+    catch (_) { showToast('复制失败'); }
+  });
+  actions.appendChild(copyBtn);
+
+  box.appendChild(actions);
+  wrap.appendChild(box);
+  aiMessagesEl.appendChild(wrap);
+  aiMessagesEl.scrollTop = aiMessagesEl.scrollHeight;
+}
+
+function applyAICode(code) {
+  parseSVG(code);
+  codeEl.value = code;
+  invalidateLineOffsets();
+  renderEditor();
+  schedulePreviewRender();
+  recordSnapshot(true);
+  saveDraftDebounced();
+}
+function appendAICode(fragment) {
+  const current = codeEl.value;
+  const idx = current.lastIndexOf('</svg>');
+  if (idx < 0) throw new Error('当前代码中没有 </svg> 根标签，无法追加');
+  const newCode = current.slice(0, idx) + '\n  ' + fragment.trim() + '\n' + current.slice(idx);
+  parseSVG(newCode);
+  codeEl.value = newCode;
+  invalidateLineOffsets();
+  renderEditor();
+  schedulePreviewRender();
+  recordSnapshot(true);
+  saveDraftDebounced();
+}
+function replaceSelectionAI(fragment) {
+  const start = sessionSelectionStart;
+  const end = sessionSelectionEnd;
+  if (start == null || end == null || start === end) return appendAICode(fragment);
+  const current = codeEl.value;
+  const newCode = current.slice(0, start) + fragment + current.slice(end);
+  parseSVG(newCode);
+  codeEl.value = newCode;
+  invalidateLineOffsets();
+  renderEditor();
+  schedulePreviewRender();
+  recordSnapshot(true);
+  saveDraftDebounced();
+}
+
+function safeParseJSON(s) { try { return JSON.parse(s); } catch (_) { return {}; } }
+function extractCodeFromText(text) {
+  if (!text) return '';
+  const fence = text.match(/```(?:svg|xml)?\s*([\s\S]*?)```/i);
+  if (fence) return fence[1].trim();
+  return String(text).trim();
+}
+
+function getSystemPrompt(useTools) {
+  const base = `你是原生 SVG 专家。根据用户描述生成可直接运行的 SVG 源码。
+
+严格要求：
+1. 只返回 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 W H" width="100%" height="100%">...</svg> 格式的代码。
+2. 必须包含 xmlns 和 viewBox 属性，viewBox 根据内容合理设定（如 0 0 400 400）。
+3. 宽度高度用百分比（width="100%" height="100%"），以便在任意尺寸下自适应显示。
+4. 禁止引用外部资源（禁止 <image href="http://...">、<use href="http://...">）。
+5. 禁止 <script>、禁止 on* 事件属性（onclick 等）、禁止 <foreignObject>。
+6. 动画使用 SMIL（<animate>、<animateTransform>）或内联 <style> 中的 CSS animation，禁止 JS。
+7. 代码要有合理缩进与换行，方便用户后续编辑。
+8. 用色要协调，避免默认黑色填充一切。`;
+  if (useTools) {
+    return base + `
+
+9. 必须调用工具进行修改，不要直接回复代码文本。根据场景选择合适工具：
+   - write_svg：从零生成，或全量重写时使用。
+   - append_svg：用户明确要求"追加""再加一段""在末尾添加"时使用，code 只含图形元素片段。
+   - replace_selection：用户要求修改局部代码或修复错误时使用。`;
+  }
+  return base + `
+
+9. 直接返回 SVG 源码，不要用 \`\`\`svg 代码块包裹，不要加解释文字。`;
+}
+
+async function callChatAPI(conf, messages, withTools) {
+  const body = { model: conf.model, messages, temperature: 0.7 };
+  if (withTools) { body.tools = AI_TOOLS; body.tool_choice = 'auto'; }
+  const res = await fetch(conf.endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + conf.apiKey },
+    body: JSON.stringify(body)
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error('HTTP ' + res.status + (errText ? '：' + errText.slice(0, 300) : ''));
+  }
+  return res.json();
+}
+
+async function runConversation(conf, useTools) {
+  const apiMessages = [{ role: 'system', content: getSystemPrompt(useTools) }];
+  for (let i = 0; i < aiHistory.length - 1; i++) {
+    apiMessages.push({ role: aiHistory[i].role, content: aiHistory[i].content });
+  }
+  const currentUser = aiHistory[aiHistory.length - 1];
+  apiMessages.push({ role: 'user', content: currentUser.content });
+
+  const MAX_ROUNDS = 6;
+  let pendingWrite = null;
+  let pendingAppend = [];
+  let pendingReplace = null;
+
+  for (let round = 0; round < MAX_ROUNDS; round++) {
+    const data = await callChatAPI(conf, apiMessages, useTools);
+    const msg = data.choices && data.choices[0] && data.choices[0].message;
+    if (!msg) throw new Error('响应格式异常');
+
+    if (!msg.tool_calls || msg.tool_calls.length === 0) {
+      const code = extractCodeFromText(msg.content || '');
+      if (code && !useTools) pendingWrite = { code, explanation: '' };
+      break;
+    }
+
+    apiMessages.push({ role: 'assistant', content: msg.content || '', tool_calls: msg.tool_calls });
+
+    for (const tc of msg.tool_calls) {
+      const fn = tc.function || {};
+      const args = safeParseJSON(fn.arguments || '{}');
+      let result;
+      if (fn.name === 'write_svg') {
+        if (args.code) pendingWrite = { code: args.code, explanation: args.explanation || '' };
+        result = { ok: true, message: 'SVG 已接收' };
+      } else if (fn.name === 'append_svg') {
+        if (args.code) pendingAppend.push(args.code);
+        result = { ok: true, message: '将追加到 </svg> 前' };
+      } else if (fn.name === 'replace_selection') {
+        if (args.code) pendingReplace = args.code;
+        result = { ok: true, message: '将替换选区' };
+      } else {
+        result = { ok: false, message: 'unknown tool: ' + fn.name };
+      }
+      apiMessages.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(result) });
+    }
+    if (pendingWrite) break;
+  }
+
+  if (pendingWrite) return { action: 'write', code: pendingWrite.code, explanation: pendingWrite.explanation };
+  if (pendingAppend.length > 0) return { action: 'append', fragments: pendingAppend };
+  if (pendingReplace) return { action: 'replace', code: pendingReplace };
+  return { action: 'none' };
+}
+
+async function sendAIMessage() {
+  if (aiSending) return;
+  const prompt = aiInput.value.trim();
+  if (!prompt) return;
+  const id = aiConfig.current;
+  if (!id || !isAIConfigured(id)) { showToast('请先选择并配置模型'); return; }
+  const conf = aiConfig.configs[id];
+
+  sessionSelectionStart = codeEl.selectionStart;
+  sessionSelectionEnd = codeEl.selectionEnd;
+
+  aiSending = true;
+  updateSendState();
+  aiInput.value = '';
+  aiInput.style.height = '32px';
+  clearAIEmptyHint();
+  appendAIMsg('user', prompt);
+  const loadingEl = appendAIMsg('loading', '正在生成…');
+  aiHistory.push({ role: 'user', content: prompt });
+  while (aiHistory.length > AI_HISTORY_LIMIT) aiHistory.shift();
+
+  let useTools = !!conf.tools;
+  let lastErr = null;
+  let result = null;
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      result = await runConversation(conf, useTools);
+      break;
+    } catch (err) {
+      lastErr = err;
+      const low = String(err && err.message || '').toLowerCase();
+      if (useTools && (low.includes('tool') || low.includes('function'))) {
+        useTools = false;
+        loadingEl.textContent = '模型不支持工具调用，改为文本模式重试…';
+        continue;
+      }
+      break;
+    }
+  }
+  loadingEl.remove();
+
+  try {
+    if (result && result.action === 'write') {
+      parseSVG(result.code);
+      aiHistory.push({ role: 'assistant', content: result.explanation || '已生成代码' });
+      appendAIResult(result.code, result.explanation);
+    } else if (result && result.action === 'append') {
+      appendAICode(result.fragments.join('\n'));
+      aiHistory.push({ role: 'assistant', content: '已追加代码片段。' });
+      appendAIMsg('ai', '✅ 已追加代码片段到 </svg> 前。');
+    } else if (result && result.action === 'replace') {
+      replaceSelectionAI(result.code);
+      aiHistory.push({ role: 'assistant', content: '已替换选区代码。' });
+      appendAIMsg('ai', '✅ 已替换选区代码。');
+    } else if (lastErr) {
+      aiHistory.pop();
+      appendAIMsg('error', '请求失败：' + (lastErr.message || '未知错误'));
+    } else {
+      aiHistory.push({ role: 'assistant', content: '已完成' });
+      appendAIMsg('ai', 'AI 已完成处理。');
+    }
+  } catch (err) {
+    appendAIMsg('error', 'AI 生成内容处理失败：' + (err.message || '未知错误') + '\n请重试或换一种描述。');
+    aiHistory.pop();
+  }
+
+  aiSending = false;
+  updateSendState();
+}
+
+function positionAIModelPopup() {
+  if (aiModelPopup.hidden) return;
+  const rect = btnAIModelPlus.getBoundingClientRect();
+  const gap = 8;
+  aiModelPopup.style.visibility = 'hidden';
+  const popupW = aiModelPopup.offsetWidth;
+  const popupH = aiModelPopup.offsetHeight;
+  const vv = window.visualViewport;
+  const offsetTop = vv ? vv.offsetTop : 0;
+  const offsetLeft = vv ? vv.offsetLeft : 0;
+  const vh = vv ? vv.height : window.innerHeight;
+  const vw = vv ? vv.width : window.innerWidth;
+  const actualTop = rect.top + offsetTop;
+  const actualBottom = rect.bottom + offsetTop;
+  const actualLeft = rect.left + offsetLeft;
+  const spaceAbove = actualTop;
+  const spaceBelow = vh - actualBottom;
+  let top;
+  if (spaceAbove >= popupH + gap || spaceAbove >= spaceBelow) top = actualTop - popupH - gap;
+  else top = actualBottom + gap;
+  let left = actualLeft;
+  if (left + popupW > vw + offsetLeft - 8) left = Math.max(8, vw + offsetLeft - popupW - 8);
+  if (top < 8) top = 8;
+  aiModelPopup.style.left = left + 'px';
+  aiModelPopup.style.top = top + 'px';
+  aiModelPopup.style.visibility = '';
+}
+
+function renderAIModelList() {
+  aiModelPopup.innerHTML = '';
+  Object.entries(AI_PRESETS).forEach(([id, preset]) => {
+    const configured = isAIConfigured(id);
+    const isCurrent = aiConfig.current === id;
+    const item = document.createElement('div');
+    item.className = 'ai-model-item' + (isCurrent ? ' is-current' : '');
+
+    const nameSpan = document.createElement('span');
+    nameSpan.className = 'ai-model-name';
+    nameSpan.textContent = getModelLabel(id);
+    item.appendChild(nameSpan);
+
+    const statusSpan = document.createElement('span');
+    if (isCurrent) { statusSpan.className = 'ai-model-status is-ok'; statusSpan.textContent = '✓ 当前'; }
+    else if (configured) { statusSpan.className = 'ai-model-status is-muted'; statusSpan.textContent = '已配置'; }
+    else { statusSpan.className = 'ai-model-status is-none'; statusSpan.textContent = '未配置'; }
+    item.appendChild(statusSpan);
+
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'ai-model-edit';
+    editBtn.textContent = '⚙';
+    editBtn.title = '编辑配置';
+    editBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      aiModelPopup.hidden = true;
+      openAISettings(id);
+    });
+    item.appendChild(editBtn);
+
+    item.addEventListener('click', () => {
+      aiModelPopup.hidden = true;
+      if (configured) {
+        aiConfig.current = id;
+        saveAIConfig();
+        updateSendState();
+      } else {
+        openAISettings(id);
+      }
+    });
+    aiModelPopup.appendChild(item);
+  });
+}
+
+function openAISettings(id) {
+  const preset = AI_PRESETS[id];
+  const conf = aiConfig.configs[id];
+  editingAIModelId = id;
+
+  if (id === 'custom') {
+    aiModalTitle.textContent = '添加自定义模型';
+    aiModalDisplayNameRow.hidden = false;
+    aiModalDisplayName.value = (conf && conf.displayName) || '';
+  } else {
+    aiModalTitle.textContent = '配置 ' + preset.label;
+    aiModalDisplayNameRow.hidden = true;
+  }
+
+  aiModalEndpoint.value = (conf && conf.endpoint) || preset.endpoint || '';
+  aiModalModelId.value = (conf && conf.model) || preset.model || '';
+  aiModalApiKey.value = (conf && conf.apiKey) || '';
+  aiModalTools.checked = (conf && typeof conf.tools === 'boolean') ? conf.tools : !!preset.tools;
+  aiModalDelete.hidden = !conf;
+  showModalTestResult('', '');
+  updateTestBtnState();
+  aiModalMask.hidden = false;
+  setTimeout(() => { try { aiModalApiKey.focus(); } catch (_) {} }, 60);
+}
+function closeAISettings() {
+  aiModalMask.hidden = true;
+  editingAIModelId = null;
+  showModalTestResult('', '');
+  if (modalTestAbort) { try { modalTestAbort.abort(); } catch (_) {} modalTestAbort = null; }
+}
+function showModalTestResult(type, msg) {
+  aiModalTestResult.className = 'ai-modal-test';
+  if (!msg) { aiModalTestResult.hidden = true; aiModalTestResult.textContent = ''; return; }
+  aiModalTestResult.hidden = false;
+  if (type === 'ok') aiModalTestResult.classList.add('is-ok');
+  else if (type === 'err') aiModalTestResult.classList.add('is-err');
+  else if (type === 'loading') aiModalTestResult.classList.add('is-loading');
+  aiModalTestResult.textContent = msg;
+}
+function updateTestBtnState() {
+  const hasEndpoint = aiModalEndpoint.value.trim().length > 0;
+  const hasKey = aiModalApiKey.value.trim().length > 0;
+  aiModalTest.disabled = !(hasEndpoint && hasKey);
+}
+
+async function testAIConnection() {
+  const endpoint = aiModalEndpoint.value.trim();
+  const model = aiModalModelId.value.trim();
+  const apiKey = aiModalApiKey.value.trim();
+  if (!endpoint) { showModalTestResult('err', '请填写 API Endpoint'); return; }
+  if (!apiKey) { showModalTestResult('err', '请填写 API Key'); return; }
+
+  if (modalTestAbort) { try { modalTestAbort.abort(); } catch (_) {} }
+  modalTestAbort = new AbortController();
+  const abortCtrl = modalTestAbort;
+  const timeoutId = setTimeout(() => { try { abortCtrl.abort(); } catch (_) {} }, 15000);
+
+  aiModalTest.disabled = true;
+  aiModalTest.textContent = '测试中…';
+  showModalTestResult('loading', '正在连接…');
+
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + apiKey },
+      body: JSON.stringify({ model: model || 'gpt-4o-mini', messages: [{ role: 'user', content: 'hi' }], max_tokens: 5, temperature: 0 }),
+      signal: abortCtrl.signal
+    });
+    clearTimeout(timeoutId);
+
+    if (!res.ok) {
+      let errText = '';
+      try { errText = await res.text(); } catch (_) {}
+      let msg;
+      if (res.status === 401) msg = 'API Key 无效或已过期';
+      else if (res.status === 403) msg = '无权访问该模型，请检查 Key 权限';
+      else if (res.status === 404) msg = 'Endpoint 路径错误，请确认是完整的 API 地址';
+      else if (res.status === 429) msg = '请求频率超限，请稍后重试';
+      else if (res.status >= 500) msg = '服务端错误，请稍后重试';
+      else msg = '请求失败：' + (errText.slice(0, 100) || 'HTTP ' + res.status);
+      showModalTestResult('err', msg);
+    } else {
+      showModalTestResult('ok', '✓ 连接正常');
+    }
+  } catch (err) {
+    clearTimeout(timeoutId);
+    if (err && err.name === 'AbortError') showModalTestResult('err', '连接超时（15 秒）');
+    else showModalTestResult('err', '无法连接，请检查网络或 Endpoint 地址');
+  } finally {
+    aiModalTest.disabled = false;
+    aiModalTest.textContent = '测试连接';
+    modalTestAbort = null;
+  }
+}
+/*
 (async function bootstrap() {
   await loadContentAndConfig();
   applyI18n();
@@ -6236,6 +6916,26 @@ if (window.visualViewport) {
   renderPreview();
   applySplit();
   updateUndoRedoMenu();
+  if (!contentLoaded) {
+    showToast('资源加载失败，部分功能受限（请确认 json可访问）');
+  }
+})();
+*/
+(async function bootstrap() {
+  await loadContentAndConfig();
+  applyI18n();
+  applyTheme(loadSavedTheme());
+  setupThemeWatcher();
+  const draft = loadDraft();
+  codeEl.value = draft || getExampleCode();
+  setPreviewBg('checker');
+  recordSnapshot(true);
+  renderEditor();
+  renderPreview();
+  applySplit();
+  updateUndoRedoMenu();
+  loadAIConfig();
+  updateSendState();
   if (!contentLoaded) {
     showToast('资源加载失败，部分功能受限（请确认 json可访问）');
   }
