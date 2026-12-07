@@ -17,7 +17,7 @@
       "closeWarning": "关闭警告",
       "externalRefWarning": "检测到外部引用：{refs}，导出 PNG 可能失败"
     },
-
+    
     "toolbar": {
       "undo": "撤销 (Ctrl+Z)",
       "undoAria": "撤销",
@@ -29,19 +29,18 @@
       "more": "更多操作",
       "createShape": "创建形状",
       "layoutRestored": "已恢复默认 80/20 布局",
+      "previewMax": "预览已最大化（双击拖动条恢复）",
       "codeMax": "代码已最大化（双击拖动条恢复）"
     },
 
     "menu": {
       "openSvg": "打开 SVG…",
       "insertImage": "插入图片…",
-      "copyPng": "复制 PNG 到剪贴板",
       "copySvg": "复制 SVG 源码",
       "savePng": "导出图片…",
       "saveSvg": "导出 SVG…",
       "wrap": "自动换行",
       "highlightLine": "高亮当前行",
-      "autoIndent": "自动缩进",
       "newCanvas": "新建画布",
       "resetExample": "恢复示例",
       "clearDraft": "清空草稿"
@@ -675,19 +674,18 @@
       "more": "More Actions",
       "createShape": "Create Shape",
       "layoutRestored": "Default 80/20 layout restored",
+      "previewMax": "Preview maximized (double-click the handle to restore)",
       "codeMax": "Code maximized (double-click the handle to restore)"
     },
 
     "menu": {
       "openSvg": "Open SVG…",
       "insertImage": "Insert Image…",
-      "copyPng": "Copy PNG to Clipboard",
       "copySvg": "Copy SVG Source",
       "savePng": "Export Image…",
       "saveSvg": "Export SVG…",
       "wrap": "Word Wrap",
       "highlightLine": "Highlight Current Line",
-      "autoIndent": "Auto Indent",
       "newCanvas": "New Canvas",
       "resetExample": "Restore Example",
       "clearDraft": "Clear Draft"
