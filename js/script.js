@@ -6226,6 +6226,7 @@ function makeImageClipShapeGroup(el, isReadOnly) {
     if (ns === 'roundrect') params = { rx: 12 };
     else if (ns === 'polygon') params = { sides: 6 };
     else if (ns === 'star')    params = { points: 5, ratio: 0.45 };
+    try { select.blur(); } catch (_) {}
     updateImageClipShape(ns, params);
   });
   ctrl.appendChild(select);
