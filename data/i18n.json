@@ -63,6 +63,7 @@
       "gradientNoId": "该渐变没有 id，无法编辑",
       "filterNoId": "该滤镜没有 id，无法编辑",
       "reconfigImage": "重新配置图片",
+      "replaceImage": "替换图片",
       "imageMissing": "图片内容缺失",
       "backToParent": "← 返回父元素"
     },
@@ -706,7 +707,8 @@
       "editFilter": "Edit Filter…",
       "gradientNoId": "This gradient has no id, cannot edit",
       "filterNoId": "This filter has no id, cannot edit",
-      "reconfigImage": "Reconfigure Image",
+            "reconfigImage": "Reconfigure Image",
+      "replaceImage": "Replace Image",
       "imageMissing": "Image content missing",
       "backToParent": "← Back to Parent"
     },
