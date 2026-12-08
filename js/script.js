@@ -5452,6 +5452,7 @@ function hookAnimPanel(ctx) {
   return nodes;
 }
 
+/*
 function hookImagePreview(ctx) {
   const { el, isReadOnly } = ctx;
   const nodes = [];
@@ -5498,6 +5499,81 @@ function hookImagePreview(ctx) {
       wrap.appendChild(reconfigBtn);
     }
     nodes.push(wrap);
+  }
+  if (/url\(#clip-/.test(clipAttr)) {
+    nodes.push(makeImageClipShapeGroup(el, isReadOnly));
+  }
+  return nodes;
+}
+*/
+function hookImagePreview(ctx) {
+  const { el, isReadOnly } = ctx;
+  const nodes = [];
+  const href = el.getAttribute('href') || el.getAttribute('xlink:href');
+  const clipAttr = el.getAttribute('clip-path') || '';
+
+  if (href) {
+    // 解析图片元信息
+    let mime = '';
+    let kb = 0;
+    let isInline = false;
+    if (href.startsWith('data:')) {
+      isInline = true;
+      const m = href.match(/^data:([^;]+);base64,/);
+      mime = m ? m[1] : 'image/*';
+      const b64Len = href.length - (href.indexOf(',') + 1);
+      kb = Math.round(b64Len * 0.75 / 1024);
+    } else {
+      mime = '外部链接';
+    }
+    const w = parseFloat(el.getAttribute('width')) || 0;
+    const h = parseFloat(el.getAttribute('height')) || 0;
+
+    const card = document.createElement('div');
+    card.className = 'attr-image-card';
+
+    // 缩略图（点击查看原图）
+    const thumb = document.createElement('div');
+    thumb.className = 'attr-image-card__thumb';
+    thumb.title = '点击查看原图';
+    const img = document.createElement('img');
+    img.src = href; img.alt = '';
+    thumb.appendChild(img);
+    thumb.addEventListener('click', () => showImageViewer(href));
+    card.appendChild(thumb);
+
+    // 信息条
+    const info = document.createElement('div');
+    info.className = 'attr-image-card__info';
+    const line1 = document.createElement('div');
+    line1.className = 'attr-image-card__line';
+    line1.textContent = isInline
+      ? `🖼 内联图片 · ${kb} KB`
+      : `🔗 外部链接`;
+    info.appendChild(line1);
+    const line2 = document.createElement('div');
+    line2.className = 'attr-image-card__line attr-image-card__line--dim';
+    const dims = (w > 0 && h > 0) ? `${Math.round(w)} × ${Math.round(h)}` : '尺寸未设置';
+    line2.textContent = `${dims} · ${mime}`;
+    info.appendChild(line2);
+    card.appendChild(info);
+
+    // 操作按钮
+    if (!isReadOnly) {
+      const actions = document.createElement('div');
+      actions.className = 'attr-image-card__actions';
+      const replaceBtn = document.createElement('button');
+      replaceBtn.type = 'button';
+      replaceBtn.className = 'attr-image-card__btn';
+      replaceBtn.textContent = t('attrPanel.replaceImage') || '替换图片';
+      replaceBtn.addEventListener('click', () => {
+        imageFileInput.click();
+      });
+      actions.appendChild(replaceBtn);
+      card.appendChild(actions);
+    }
+
+    nodes.push(card);
   }
   if (/url\(#clip-/.test(clipAttr)) {
     nodes.push(makeImageClipShapeGroup(el, isReadOnly));
