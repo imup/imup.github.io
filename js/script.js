@@ -31,7 +31,7 @@ const menuWrap      = $('menuWrap');
 const menuHighlightLine = $('menuHighlightLine');
 const menuNewBlankCanvas = $('menuNewBlankCanvas');
 const menuResetExample = $('menuResetExample');
-const menuClearDraft = $('menuClearDraft');
+const menuClearCode = $('menuClearCode');
 const menuThemeToggle = $('menuThemeToggle');
 const zoomInBtn     = $('zoomIn');
 const zoomOutBtn    = $('zoomOut');
@@ -2321,10 +2321,20 @@ menuResetExample.addEventListener('click', () => {
   renderEditor(); renderPreview(); saveDraftDebounced(); recordSnapshot(true);
   showToast(t('toast.exampleRestored'));
 });
-menuClearDraft.addEventListener('click', () => {
+menuClearCode.addEventListener('click', () => {
   closeAllMenus();
-  try { localStorage.removeItem(DRAFT_KEY); } catch(_) {}
-  showToast(t('toast.draftCleared'));
+  if (!codeEl.value.trim()) { showToast(t('toast.codeEmpty')); return; }
+  if (!confirm(t('toast.clearCodeConfirm'))) return;
+  codeEl.value = '';
+  selectedPath = null;
+  if (selectionOverlayEl) selectionOverlayEl.innerHTML = '';
+  invalidateLineOffsets();
+  renderEditor();
+  renderPreview();
+  saveDraftDebounced();
+  recordSnapshot(true);
+  closeAttrPanel();
+  showToast(t('toast.codeCleared'));
 });
 menuThemeToggle.addEventListener('click', () => {
   closeAllMenus();
