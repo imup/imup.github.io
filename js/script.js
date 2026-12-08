@@ -1351,12 +1351,12 @@ function resetSplitToDefault() {
   if (wasMax && currentSvg) { requestAnimationFrame(() => { invalidatePreviewRect(); fitToView(); }); }
 }
 */
+
 function resetSplitToDefault() {
   const wasMax = splitState !== 'default';
-  const wasPreviewMax = splitState === 'preview-max';
   splitState = 'default'; splitRatio = 0.8;
-  if (wasPreviewMax && document.activeElement === codeEl) {
-    try { codeEl.blur(); } catch (_) {}
+  if (document.activeElement && document.activeElement.blur) {
+    try { document.activeElement.blur(); } catch (_) {}
   }
   applySplit();
   if (wasMax && currentSvg) { requestAnimationFrame(() => { invalidatePreviewRect(); fitToView(); }); }
