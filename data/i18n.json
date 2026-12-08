@@ -41,6 +41,7 @@
       "wrap": "自动换行",
       "highlightLine": "高亮当前行",
       "newCanvas": "新建画布",
+      "setCanvas": "设置画布",
       "resetExample": "恢复示例",
       "clearDraft": "清空草稿"
     },
@@ -682,6 +683,7 @@
       "wrap": "Word Wrap",
       "highlightLine": "Highlight Current Line",
       "newCanvas": "New Canvas",
+      "setCanvas": "Canvas Settings",
       "resetExample": "Restore Example",
       "clearDraft": "Clear Draft"
     },
