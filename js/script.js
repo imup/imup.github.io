@@ -88,7 +88,6 @@ const attrPanelClose       = $('attrPanelClose');
 const attrPanelLocate      = $('attrPanelLocate');
 const menuSetCanvas        = $('menuSetCanvas');
 
-/* ===== AI DOM 引用 ===== */
 const btnAI                 = $('btnAI');
 const aiPane                = $('aiPane');
 const aiMessagesEl          = $('aiMessages');
@@ -158,7 +157,6 @@ const SNAPSHOT_MERGE_WINDOW_MS = SNAPSHOT_DEBOUNCE_MS;
 const THEME_KEY  = 'svg-editor.theme.v1';
 const LOCALE_KEY = 'svg-editor.locale.v1';
 
-/* ===== AI 助手常量 ===== */
 const AI_STORE_KEY = 'svg-editor.ai.v1';
 const AI_HISTORY_LIMIT = 10;
 
@@ -2140,18 +2138,7 @@ function closeAllMenus() {
   previewMenu.hidden = true;   btnPreviewMenu.setAttribute('aria-expanded', 'false');
   editorMenu.hidden  = true;   btnEditorMenu.setAttribute('aria-expanded',  'false');
 }
-/*
-function positionDropdown(btn, menu) {
-  menu.classList.remove('dropdown--up');
-  void menu.offsetHeight;
-  const btnRect = btn.getBoundingClientRect();
-  const menuH = menu.offsetHeight;
-  const vh = window.innerHeight;
-  const spaceBelow = vh - btnRect.bottom - 12;
-  const spaceAbove = btnRect.top - 12;
-  if (menuH > spaceBelow && spaceAbove > spaceBelow) menu.classList.add('dropdown--up');
-}
-*/
+
 function positionDropdown(btn, menu) {
   menu.classList.remove('dropdown--up');
   void menu.offsetHeight;
@@ -2212,7 +2199,6 @@ btnCreateShape.addEventListener('click', e => {
   else openCreateShapeMenu(btnCreateShape);
 });
 
-/*  AI事件绑定  */
 btnAI.addEventListener('click', () => {
   if (aiPane.hidden) openAIPanel();
   else closeAIPanel();
@@ -2344,19 +2330,7 @@ menuThemeToggle.addEventListener('click', () => {
   closeAllMenus();
   applyTheme(currentTheme === 'dark' ? 'light' : 'dark');
 });
-/*
-document.addEventListener('click', e => {
-  if (!e.target.closest('#previewActions')) {
-    previewMenu.hidden = true; btnPreviewMenu.setAttribute('aria-expanded', 'false');
-  }
-  if (!e.target.closest('#editorActions')) {
-    editorMenu.hidden = true; btnEditorMenu.setAttribute('aria-expanded', 'false');
-  }
-  closeFilterPicker();
-  closeAnimAddMenu();
-  closeCreateShapeMenu();
-});
-*/
+
 document.addEventListener('click', e => {
   if (!e.target.closest('#previewActions')) {
     previewMenu.hidden = true; btnPreviewMenu.setAttribute('aria-expanded', 'false');
@@ -2371,29 +2345,6 @@ document.addEventListener('click', e => {
   closeAnimAddMenu();
   closeCreateShapeMenu();
 });
-
-/*
-document.addEventListener('keydown', e => {
-  if (e.key !== 'Escape') return;
-  if (createShapeMenuEl) { closeCreateShapeMenu(); return; }
-  if (filterPickerEl) { closeFilterPicker(); return; }
-  if (markerPickerEl) { closeMarkerPicker(); return; }
-  if (colorPopoverEl) { closeColorPopover(); return; }
-  if (gradientEditorMask) {
-    const cancelBtn = gradientEditorMask.querySelector('[data-action="cancel"]');
-    if (cancelBtn) { cancelBtn.click(); return; }
-  }
-  if (filterEditorMask) {
-    const cancelBtn = filterEditorMask.querySelector('[data-action="cancel"]');
-    if (cancelBtn) { cancelBtn.click(); return; }
-  }
-  
-  if (!imageConfigMask.hidden) { closeImageConfigModal(); return; }
-  if (!modalMask.hidden) { closeExportModal(); return; }
-  if (attrPanelOpen) { clearSelection(); return; }
-  closeAllMenus();
-});
-*/
 
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
@@ -5086,7 +5037,6 @@ function getElementCenter(el) {
   if (tag === 'line') {
     return { x: (num('x1', 0) + num('x2', 0)) / 2, y: (num('y1', 0) + num('y2', 0)) / 2 };
   }
-  // 对 path/text/g 等：用 viewBox 中心作为 fallback（比硬编码 50 更合理，且永远不会失败）
   if (currentSvg) {
     const vb = currentSvg.getAttribute('viewBox');
     if (vb) {
@@ -5678,10 +5628,6 @@ function rebuildAttrPanel() {
   }
   if (!selectedPath || !currentSvg) return;
   closeAnimAddMenu();
-  /*
-  attrPanelCanvasBtn.classList.remove('is-active');
-  attrPanelCanvasBtn.textContent = t('attrPanel.canvas');
-*/
   const el = resolvePath(currentSvg, selectedPath);
   if (!el) { clearSelection(); return; }
   const tagName = el.localName;
@@ -5762,37 +5708,7 @@ function ensureHeaderAddBtn(isAnim) {
   if (addBtn) addBtn.style.display = '';
   if (rmBtn) rmBtn.style.display = (el && hasAnyAnim(el)) ? '' : 'none';
 }
-/*
-attrPanelCanvasBtn.addEventListener('click', () => {
-  if (canvasRootMode) {
-    if (canvasBackPath) {
-      const path = canvasBackPath;
-      canvasBackPath = null;
-      canvasRootMode = false;
-      selectedPath = path;
-      const svgVisible = canvasEl.firstElementChild;
-      const el = svgVisible ? resolvePath(svgVisible, path) : null;
-      if (el) {
-        _selectedElementTag = el.localName;
-        _selectedElementId  = el.getAttribute('id') || null;
-        applySelectionOutline(el);
-      }
-      rebuildAttrPanel();
-    } else {
-      clearSelection();
-    }
-  } else {
-    canvasBackPath = selectedPath;
-    selectedPath = null;
-    canvasRootMode = true;
-    attrPanelOpen = true;
-    attrPanel.hidden = false;
-    if (selectionOverlayEl) selectionOverlayEl.innerHTML = '';
-    rebuildAttrPanel();
-    if (isMobileViewport()) setMobileView('attr');
-  }
-});
-*/
+
 menuSetCanvas.addEventListener('click', () => {
   closeAllMenus();
   if (!currentSvg) { showToast(t('toast.noSourceLocate')); return; }
@@ -6460,7 +6376,6 @@ if (window.visualViewport) {
   document.addEventListener('gestureend',    preventGesture, { passive: false });
 })();
 
-/* AI 助手 */
 function loadAIConfig() {
   try {
     const raw = localStorage.getItem(AI_STORE_KEY);
@@ -6970,28 +6885,6 @@ async function testAIConnection() {
   }
 })();
 
-/*
-(async function bootstrap() {
-  await loadContentAndConfig();
-  applyI18n();
-  applyTheme(loadSavedTheme());
-  setupThemeWatcher();
-  const draft = loadDraft();
-  codeEl.value = draft || getExampleCode();
-  setPreviewBg('checker');
-  recordSnapshot(true);
-  renderEditor();
-  renderPreview();
-  applySplit();
-  updateUndoRedoMenu();
-  loadAIConfig();
-  updateSendState();
-  if (!contentLoaded) {
-    showToast('资源加载失败，部分功能受限（请确认 json可访问）');
-  }
-})();
-*/
-
 let attrClipboard = null;
 function isExcludedAttrForPaste(name) {
   const n = name.toLowerCase();
@@ -7103,7 +6996,6 @@ function openColorPopover(anchorEl, currentValue, onSelect) {
   const pop = document.createElement('div');
   pop.className = 'color-popover';
 
-  /* 预设 */
   const presetColors = (CONFIG && CONFIG.presetColors) || [];
   if (presetColors.length > 0) {
     const presetsSec = document.createElement('div');
@@ -7992,7 +7884,6 @@ function openFilterPicker(anchorEl, targetPath, attrName) {
   const menu = document.createElement('div');
   menu.className = 'attr-anim-menu';
 
-  // 如果目标元素已引用滤镜，提供"编辑当前滤镜…"入口
   const targetEl = currentSvg ? resolvePath(currentSvg, targetPath) : null;
   const curVal = targetEl ? (targetEl.getAttribute(attrName) || '') : '';
   const mCur = curVal.match(/url\(#([^)]+)\)/);
