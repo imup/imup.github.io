@@ -43,7 +43,7 @@
       "newCanvas": "新建画布",
       "setCanvas": "设置画布",
       "resetExample": "恢复示例",
-      "clearDraft": "清空草稿"
+      "clearCode": "清空代码"
     },
 
     "editor": {
@@ -685,7 +685,7 @@
       "newCanvas": "New Canvas",
       "setCanvas": "Canvas Settings",
       "resetExample": "Restore Example",
-      "clearDraft": "Clear Draft"
+      "clearCode": "Clear Code"
     },
 
     "editor": {
