@@ -109,14 +109,9 @@ const aiModalTest           = $('aiModalTest');
 const aiModalCancel         = $('aiModalCancel');
 const aiModalSave           = $('aiModalSave');
 const codeAreaEl            = $('codeArea');
-const aiRefChips            = $('aiRefChips');
+const aiRefList             = $('aiRefList');
 const btnAIAttach           = $('btnAIAttach');
 const aiRefFileInput        = $('aiRefFileInput');
-const aiRefModalMask        = $('aiRefModalMask');
-const aiRefList             = $('aiRefList');
-const aiRefEmpty            = $('aiRefEmpty');
-const aiRefAddBtn           = $('aiRefAddBtn');
-const aiRefModalClose       = $('aiRefModalClose');
 const aiModalVision         = $('aiModalVision');
 
 let content       = null;
@@ -2265,10 +2260,10 @@ aiModalApiKey.addEventListener('input', updateTestBtnState);
 aiModalMask.addEventListener('click', (e) => { if (e.target === aiModalMask) closeAISettings(); });
 
 /* ===== AI 参考图事件 ===== */
-btnAIAttach.addEventListener('click', openAIRefManager);
-aiRefModalClose.addEventListener('click', closeAIRefManager);
-aiRefModalMask.addEventListener('click', (e) => { if (e.target === aiRefModalMask) closeAIRefManager(); });
-aiRefAddBtn.addEventListener('click', () => { aiRefFileInput.click(); });
+btnAIAttach.addEventListener('click', () => {
+  if (!currentModelSupportsVision()) { showToast('当前模型不支持图片输入'); return; }
+  aiRefFileInput.click();
+});
 aiRefFileInput.addEventListener('change', async (e) => {
   const files = e.target.files;
   e.target.value = '';
@@ -6445,7 +6440,7 @@ function openAIPanel() {
   btnAI.title = '代码编辑';
   btnAI.setAttribute('aria-label', '代码编辑');
   updateSendState();
-  renderAIRefChips();
+  renderAIRefList();
   setTimeout(() => { try { aiInput.focus(); } catch (_) {} }, 80);
 }
 function closeAIPanel() {
@@ -6464,9 +6459,10 @@ function updateSendState() {
   if (btnAIAttach) {
     const canVision = currentModelSupportsVision();
     btnAIAttach.disabled = aiSending || !canVision;
-    btnAIAttach.title = canVision ? '管理参考图' : '当前模型不支持图片输入';
+    btnAIAttach.title = canVision ? '附加参考图' : '当前模型不支持图片输入';
   }
 }
+
 /* ===== AI 参考图 ===== */
 function currentModelSupportsVision() {
   const id = aiConfig.current;
@@ -6474,81 +6470,41 @@ function currentModelSupportsVision() {
   return !!aiConfig.configs[id].vision;
 }
 
-function renderAIRefChips() {
-  const checked = aiRefImages.filter(x => x.checked);
-  if (checked.length === 0) {
-    aiRefChips.hidden = true;
-    aiRefChips.innerHTML = '';
-    return;
-  }
-  aiRefChips.hidden = false;
-  aiRefChips.innerHTML = '';
-  checked.forEach(item => {
-    const chip = document.createElement('div');
-    chip.className = 'ai-ref-chip';
-    chip.title = item.name;
-    const thumb = document.createElement('img');
-    thumb.className = 'ai-ref-chip__thumb';
-    thumb.src = item.base64;
-    thumb.alt = '';
-    chip.appendChild(thumb);
-    const name = document.createElement('span');
-    name.className = 'ai-ref-chip__name';
-    name.textContent = item.name;
-    chip.appendChild(name);
-    aiRefChips.appendChild(chip);
-  });
-}
-
-function renderAIRefManager() {
-  aiRefList.innerHTML = '';
+function renderAIRefList() {
   if (aiRefImages.length === 0) {
-    aiRefEmpty.hidden = false;
+    aiRefList.hidden = true;
+    aiRefList.innerHTML = '';
     return;
   }
-  aiRefEmpty.hidden = true;
+  aiRefList.hidden = false;
+  aiRefList.innerHTML = '';
   aiRefImages.forEach(item => {
     const row = document.createElement('div');
     row.className = 'ai-ref-item';
 
     const cb = document.createElement('input');
     cb.type = 'checkbox';
-    cb.className = 'ai-ref-item__cb';
+    cb.className = 'ai-ref-item__check';
     cb.checked = item.checked;
     cb.addEventListener('change', () => {
       item.checked = cb.checked;
-      renderAIRefChips();
     });
     row.appendChild(cb);
 
-    const thumb = document.createElement('img');
-    thumb.className = 'ai-ref-item__thumb';
-    thumb.src = item.base64;
-    thumb.alt = '';
-    row.appendChild(thumb);
-
-    const info = document.createElement('div');
-    info.className = 'ai-ref-item__info';
-    const name = document.createElement('div');
+    const name = document.createElement('span');
     name.className = 'ai-ref-item__name';
     name.textContent = item.name;
     name.title = item.name;
-    info.appendChild(name);
-    const size = document.createElement('div');
-    size.className = 'ai-ref-item__size';
-    size.textContent = (item.size / 1024).toFixed(0) + ' KB · ' + (item.mime || 'image');
-    info.appendChild(size);
-    row.appendChild(info);
+    row.appendChild(name);
 
     const del = document.createElement('button');
     del.type = 'button';
     del.className = 'ai-ref-item__del';
     del.textContent = '×';
-    del.title = '删除';
+    del.title = '移除';
     del.addEventListener('click', () => {
       aiRefImages = aiRefImages.filter(x => x.id !== item.id);
-      renderAIRefManager();
-      renderAIRefChips();
+      renderAIRefList();
       updateSendState();
     });
     row.appendChild(del);
@@ -6557,22 +6513,10 @@ function renderAIRefManager() {
   });
 }
 
-function openAIRefManager() {
-  if (!currentModelSupportsVision()) {
-    showToast('当前模型不支持图片输入');
-    return;
-  }
-  renderAIRefManager();
-  aiRefModalMask.hidden = false;
-}
-function closeAIRefManager() {
-  aiRefModalMask.hidden = true;
-}
-
 function readAIImageFile(file) {
   return new Promise((resolve, reject) => {
-    if (!file.type || !file.type.startsWith('image/')) { reject(new Error('不是图片文件')); return; }
-    if (file.size > 10 * 1024 * 1024) { reject(new Error('超过 10MB')); return; }
+    if (!file.type || !file.type.startsWith('image/')) { reject(new Error('非图片')); return; }
+    if (file.size > 10 * 1024 * 1024) { reject(new Error('超过10MB')); return; }
     const r = new FileReader();
     r.onload = () => resolve(r.result);
     r.onerror = () => reject(new Error('读取失败'));
@@ -6595,7 +6539,6 @@ async function handleAIRefFiles(files) {
         name: file.name || 'image',
         base64,
         mime: file.type,
-        size: file.size,
         checked: true
       });
       success++;
@@ -6606,8 +6549,7 @@ async function handleAIRefFiles(files) {
   if (list.length > take.length) {
     showToast(`已添加 ${success} 张，超出上限 ${AI_REF_LIMIT} 张的部分已忽略`);
   }
-  renderAIRefManager();
-  renderAIRefChips();
+  renderAIRefList();
   updateSendState();
 }
 
