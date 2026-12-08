@@ -43,7 +43,7 @@
       "newCanvas": "新建画布",
       "setCanvas": "设置画布",
       "resetExample": "恢复示例",
-      "clearCode": "清空代码"
+      "clearDraft": "清空草稿"
     },
 
     "editor": {
@@ -63,7 +63,6 @@
       "gradientNoId": "该渐变没有 id，无法编辑",
       "filterNoId": "该滤镜没有 id，无法编辑",
       "reconfigImage": "重新配置图片",
-      "replaceImage": "替换图片",
       "imageMissing": "图片内容缺失",
       "backToParent": "← 返回父元素"
     },
@@ -584,9 +583,7 @@
       "formatted": "代码已格式化",
       "formatFailed": "格式化失败：{msg}",
       "exampleRestored": "已恢复示例代码",
-      "codeEmpty": "代码已为空",
-      "clearCodeConfirm": "确定清空所有代码？此操作可撤销（Ctrl+Z）。",
-      "codeCleared": "代码已清空",
+      "draftCleared": "草稿已清空",
       "blankCanvasCreated": "已新建空白画布",
       "blankCanvasConfirm": "当前画布有内容，确定新建画布？未保存的修改将丢失。",
       "fileTooLarge": "文件过大（{size}MB），上限 {max}MB",
@@ -688,7 +685,7 @@
       "newCanvas": "New Canvas",
       "setCanvas": "Canvas Settings",
       "resetExample": "Restore Example",
-      "clearCode": "Clear Code"
+      "clearDraft": "Clear Draft"
     },
 
     "editor": {
@@ -707,8 +704,7 @@
       "editFilter": "Edit Filter…",
       "gradientNoId": "This gradient has no id, cannot edit",
       "filterNoId": "This filter has no id, cannot edit",
-            "reconfigImage": "Reconfigure Image",
-      "replaceImage": "Replace Image",
+      "reconfigImage": "Reconfigure Image",
       "imageMissing": "Image content missing",
       "backToParent": "← Back to Parent"
     },
@@ -1229,9 +1225,7 @@
       "formatted": "Code formatted",
       "formatFailed": "Format failed: {msg}",
       "exampleRestored": "Example code restored",
-      "codeEmpty": "Code is already empty",
-      "clearCodeConfirm": "Clear all code? This can be undone with Ctrl+Z.",
-      "codeCleared": "Code cleared",
+      "draftCleared": "Draft cleared (current content kept)",
       "blankCanvasCreated": "New blank canvas created",
       "blankCanvasConfirm": "Current canvas has content. Create new canvas? Unsaved changes will be lost.",
       "fileTooLarge": "File too large ({size}MB), limit {max}MB",
