@@ -8,7 +8,7 @@
                viewport-fit=cover,
                interactive-widget=resizes-content" />
 <title data-i18n="pageTitle">SVG编辑器</title>
-<link rel="stylesheet" href="css/style.css" />
+<link rel="stylesheet" href="style.css" />
 <link rel="manifest" href="manifest.json" />
 </head>
 <body>
@@ -205,7 +205,7 @@
           <div class="dropdown__sep"></div>
         <button id="menuThemeToggle" type="button" role="menuitem">深色</button>
         <div class="dropdown__sep"></div>
-        <button id="menuClearCode" type="button" role="menuitem" data-i18n="menu.clearCode">清空代码</button>
+          <button id="menuClearDraft" type="button" role="menuitem" data-i18n="menu.clearDraft">清空草稿</button>
         </div>
       </div>
     </div>
@@ -419,10 +419,8 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-<!-- AI 模型选择浮层 -->
 <div class="ai-model-popup" id="aiModelPopup" hidden></div>
 
-<!-- AI 模型配置弹窗 -->
 <div id="aiModalMask" class="modal-mask" hidden>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="aiModalTitle">
     <h3 id="aiModalTitle" class="modal__title">配置模型</h3>
@@ -467,7 +465,7 @@
   </div>
 </div>
 
-<script src="js/script.js" defer></script>
+<script src="script.js" defer></script>
 <script>
       if ("serviceWorker" in navigator) {
         window.addEventListener("load", function () {
