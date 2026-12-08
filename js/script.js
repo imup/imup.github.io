@@ -6192,15 +6192,16 @@ function makeImageClipShapeGroup(el, isReadOnly) {
   const tEl = document.createElement('div');
   tEl.className = 'attr-group__title';
   tEl.textContent = t('clipShape.groupTitle');
-  const items = document.createElement('div');
+    const items = document.createElement('div');
   items.className = 'attr-group__items';
-  items.style.gridTemplateColumns = '1fr';
 
   const current = readImageClipShape(el) || { shape: 'rect', params: {} };
   const curShape = current.shape;
 
+  const hasParams = (curShape === 'roundrect' || curShape === 'polygon' || curShape === 'star');
+  items.style.gridTemplateColumns = hasParams ? '1fr 1fr' : '1fr';
   const shapeRow = document.createElement('div');
-  shapeRow.className = 'attr-row attr-row--full';
+  shapeRow.className = 'attr-row' + (hasParams ? '' : ' attr-row--full');
   const label = document.createElement('label');
   label.className = 'attr-row__label';
   label.textContent = t('clipShape.shape');
@@ -6255,7 +6256,7 @@ function makeImageClipShapeGroup(el, isReadOnly) {
 }
 function makeClipShapeParamRow(labelText, value, isReadOnly, onChange, step) {
   const row = document.createElement('div');
-  row.className = 'attr-row attr-row--full';
+  row.className = 'attr-row';
   const label = document.createElement('label');
   label.className = 'attr-row__label';
   label.textContent = labelText;
