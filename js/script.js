@@ -1479,6 +1479,31 @@ function renderEditor() {
   const html = highlightXML(code);
   const lineHtmls = splitHighlightByLines(html);
   while (lineHtmls.length < lineCount) lineHtmls.push('');
+  /*
+  const container = highlightCode;
+  const newLen = lineHtmls.length, oldLen = lineNodes.length;
+  const minLen = Math.min(newLen, oldLen);
+  const markB64 = (node, h) => {
+    if (h.length > 1000 && h.indexOf('data:') >= 0) node.classList.add('b64-heavy');
+    else node.classList.remove('b64-heavy');
+  };
+  for (let i = 0; i < minLen; i++) {
+    if (lastLineHtmls[i] !== lineHtmls[i]) {
+      const h = lineHtmls[i] || '';
+      lineNodes[i].innerHTML = h;
+      markB64(lineNodes[i], h);
+    }
+  }
+  for (let i = oldLen; i < newLen; i++) {
+    const sp = document.createElement('span');
+    sp.className = 'line';
+    const h = lineHtmls[i] || '';
+    sp.innerHTML = h;
+    markB64(sp, h);
+    container.appendChild(sp);
+    lineNodes.push(sp);
+  }
+  */
   const container = highlightCode;
   const newLen = lineHtmls.length, oldLen = lineNodes.length;
   const minLen = Math.min(newLen, oldLen);
@@ -1537,7 +1562,16 @@ function highlightTag(tag) {
   const [, open, name, attrs, close] = m;
   return esc(open) + '<span class="tok-tag">' + esc(name) + '</span>' + highlightAttrs(attrs) + esc(close);
 }
-
+/*
+function highlightAttrs(attrs) {
+  if (!attrs) return '';
+  if (attrs.length > 1500 && /data:[^"']{500,}/.test(attrs)) {
+    if (!/[<>&]/.test(attrs)) return attrs;
+    if (!/[<>]/.test(attrs)) return attrs.replace(/&/g, '&amp;');
+    return esc(attrs);
+  }
+  let out = '', i = 0;
+ */
 function highlightAttrs(attrs) {
   if (!attrs) return '';
   if (attrs.length > 1500 && /data:[^"']{500,}/.test(attrs)) {
