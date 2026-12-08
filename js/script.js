@@ -86,7 +86,7 @@ const attrPanelWarning     = $('attrPanelWarning');
 const attrPanelBody        = $('attrPanelBody');
 const attrPanelClose       = $('attrPanelClose');
 const attrPanelLocate      = $('attrPanelLocate');
-const attrPanelCanvasBtn   = $('attrPanelCanvasBtn');
+const menuSetCanvas        = $('menuSetCanvas');
 
 /* ===== AI DOM 引用 ===== */
 const btnAI                 = $('btnAI');
@@ -4281,8 +4281,6 @@ function rebuildCanvasAttrPanel() {
   closeAnimAddMenu();
   attrPanelTag.textContent = '<svg>';
   attrPanelId.hidden = true;
-  attrPanelCanvasBtn.classList.add('is-active');
-  attrPanelCanvasBtn.textContent = canvasBackPath ? t('attrPanel.back') : t('attrPanel.canvas');
   const loc = findRootSvgTag(codeEl.value);
   const isReadOnly = !loc;
   attrPanelWarning.hidden = !isReadOnly;
@@ -5679,8 +5677,10 @@ function rebuildAttrPanel() {
   }
   if (!selectedPath || !currentSvg) return;
   closeAnimAddMenu();
+  /*
   attrPanelCanvasBtn.classList.remove('is-active');
   attrPanelCanvasBtn.textContent = t('attrPanel.canvas');
+*/
   const el = resolvePath(currentSvg, selectedPath);
   if (!el) { clearSelection(); return; }
   const tagName = el.localName;
@@ -5761,7 +5761,7 @@ function ensureHeaderAddBtn(isAnim) {
   if (addBtn) addBtn.style.display = '';
   if (rmBtn) rmBtn.style.display = (el && hasAnyAnim(el)) ? '' : 'none';
 }
-
+/*
 attrPanelCanvasBtn.addEventListener('click', () => {
   if (canvasRootMode) {
     if (canvasBackPath) {
@@ -5790,6 +5790,21 @@ attrPanelCanvasBtn.addEventListener('click', () => {
     rebuildAttrPanel();
     if (isMobileViewport()) setMobileView('attr');
   }
+});
+*/
+menuSetCanvas.addEventListener('click', () => {
+  closeAllMenus();
+  if (!currentSvg) { showToast(t('toast.noSourceLocate')); return; }
+  if (!canvasRootMode) {
+    canvasBackPath = selectedPath;
+    selectedPath = null;
+    canvasRootMode = true;
+    if (selectionOverlayEl) selectionOverlayEl.innerHTML = '';
+  }
+  attrPanelOpen = true;
+  attrPanel.hidden = false;
+  rebuildAttrPanel();
+  if (isMobileViewport()) setMobileView('attr');
 });
 
 function polygonPoints(cx, cy, rx, ry, n) {
