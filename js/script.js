@@ -2139,6 +2139,7 @@ function closeAllMenus() {
   previewMenu.hidden = true;   btnPreviewMenu.setAttribute('aria-expanded', 'false');
   editorMenu.hidden  = true;   btnEditorMenu.setAttribute('aria-expanded',  'false');
 }
+/*
 function positionDropdown(btn, menu) {
   menu.classList.remove('dropdown--up');
   void menu.offsetHeight;
@@ -2149,6 +2150,35 @@ function positionDropdown(btn, menu) {
   const spaceAbove = btnRect.top - 12;
   if (menuH > spaceBelow && spaceAbove > spaceBelow) menu.classList.add('dropdown--up');
 }
+*/
+function positionDropdown(btn, menu) {
+  menu.classList.remove('dropdown--up');
+  void menu.offsetHeight;
+  const btnRect = btn.getBoundingClientRect();
+  const menuH = menu.offsetHeight;
+  const menuW = menu.offsetWidth || 200;
+  const vh = window.innerHeight;
+  const spaceBelow = vh - btnRect.bottom - 12;
+  const spaceAbove = btnRect.top - 12;
+  let overlappedBelow = false;
+  if (attrPanelOpen && !attrPanel.hidden) {
+    const apRect = attrPanel.getBoundingClientRect();
+    const menuLeft = btnRect.right - menuW;
+    const menuRight = btnRect.right;
+    const menuTop = btnRect.bottom + 6;
+    const menuBottom = menuTop + menuH;
+    if (menuLeft < apRect.right && menuRight > apRect.left
+        && menuTop < apRect.bottom && menuBottom > apRect.top) {
+      overlappedBelow = true;
+    }
+  }
+  if (overlappedBelow && spaceAbove >= menuH + 12) {
+    menu.classList.add('dropdown--up');
+    return;
+  }
+  if (menuH > spaceBelow && spaceAbove > spaceBelow) menu.classList.add('dropdown--up');
+}
+
 function toggleMenu(btn, menu) {
   const willOpen = menu.hidden;
   closeAllMenus();
