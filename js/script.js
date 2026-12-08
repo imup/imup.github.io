@@ -31,7 +31,7 @@ const menuWrap      = $('menuWrap');
 const menuHighlightLine = $('menuHighlightLine');
 const menuNewBlankCanvas = $('menuNewBlankCanvas');
 const menuResetExample = $('menuResetExample');
-const menuClearCode = $('menuClearCode');
+const menuClearDraft = $('menuClearDraft');
 const menuThemeToggle = $('menuThemeToggle');
 const zoomInBtn     = $('zoomIn');
 const zoomOutBtn    = $('zoomOut');
@@ -389,8 +389,8 @@ async function loadContentAndConfig() {
   try { localStorage.setItem(LOCALE_KEY, currentLocale); } catch (_) {}
   try {
     const [contentRes, configRes] = await Promise.all([
-      fetch('./data/i18n.json', { cache: 'no-cache' }),
-      fetch('./data/config.json', { cache: 'no-cache' })
+      fetch('./i18n.json', { cache: 'no-cache' }),
+      fetch('./config.json', { cache: 'no-cache' })
     ]);
     if (!contentRes.ok) throw new Error('i18n.json HTTP ' + contentRes.status);
     if (!configRes.ok) throw new Error('config.json HTTP ' + configRes.status);
@@ -1479,31 +1479,6 @@ function renderEditor() {
   const html = highlightXML(code);
   const lineHtmls = splitHighlightByLines(html);
   while (lineHtmls.length < lineCount) lineHtmls.push('');
-  /*
-  const container = highlightCode;
-  const newLen = lineHtmls.length, oldLen = lineNodes.length;
-  const minLen = Math.min(newLen, oldLen);
-  const markB64 = (node, h) => {
-    if (h.length > 1000 && h.indexOf('data:') >= 0) node.classList.add('b64-heavy');
-    else node.classList.remove('b64-heavy');
-  };
-  for (let i = 0; i < minLen; i++) {
-    if (lastLineHtmls[i] !== lineHtmls[i]) {
-      const h = lineHtmls[i] || '';
-      lineNodes[i].innerHTML = h;
-      markB64(lineNodes[i], h);
-    }
-  }
-  for (let i = oldLen; i < newLen; i++) {
-    const sp = document.createElement('span');
-    sp.className = 'line';
-    const h = lineHtmls[i] || '';
-    sp.innerHTML = h;
-    markB64(sp, h);
-    container.appendChild(sp);
-    lineNodes.push(sp);
-  }
-  */
   const container = highlightCode;
   const newLen = lineHtmls.length, oldLen = lineNodes.length;
   const minLen = Math.min(newLen, oldLen);
@@ -1562,16 +1537,7 @@ function highlightTag(tag) {
   const [, open, name, attrs, close] = m;
   return esc(open) + '<span class="tok-tag">' + esc(name) + '</span>' + highlightAttrs(attrs) + esc(close);
 }
-/*
-function highlightAttrs(attrs) {
-  if (!attrs) return '';
-  if (attrs.length > 1500 && /data:[^"']{500,}/.test(attrs)) {
-    if (!/[<>&]/.test(attrs)) return attrs;
-    if (!/[<>]/.test(attrs)) return attrs.replace(/&/g, '&amp;');
-    return esc(attrs);
-  }
-  let out = '', i = 0;
- */
+
 function highlightAttrs(attrs) {
   if (!attrs) return '';
   if (attrs.length > 1500 && /data:[^"']{500,}/.test(attrs)) {
@@ -2355,29 +2321,11 @@ menuResetExample.addEventListener('click', () => {
   renderEditor(); renderPreview(); saveDraftDebounced(); recordSnapshot(true);
   showToast(t('toast.exampleRestored'));
 });
-/*
 menuClearDraft.addEventListener('click', () => {
   closeAllMenus();
   try { localStorage.removeItem(DRAFT_KEY); } catch(_) {}
   showToast(t('toast.draftCleared'));
 });
-*/
-menuClearCode.addEventListener('click', () => {
-  closeAllMenus();
-  if (!codeEl.value.trim()) { showToast(t('toast.codeEmpty')); return; }
-  if (!confirm(t('toast.clearCodeConfirm'))) return;
-  codeEl.value = '';
-  selectedPath = null;
-  if (selectionOverlayEl) selectionOverlayEl.innerHTML = '';
-  invalidateLineOffsets();
-  renderEditor();
-  renderPreview();
-  saveDraftDebounced();
-  recordSnapshot(true);
-  closeAttrPanel();
-  showToast(t('toast.codeCleared'));
-});
-
 menuThemeToggle.addEventListener('click', () => {
   closeAllMenus();
   applyTheme(currentTheme === 'dark' ? 'light' : 'dark');
@@ -5452,7 +5400,6 @@ function hookAnimPanel(ctx) {
   return nodes;
 }
 
-/*
 function hookImagePreview(ctx) {
   const { el, isReadOnly } = ctx;
   const nodes = [];
@@ -5499,79 +5446,6 @@ function hookImagePreview(ctx) {
       wrap.appendChild(reconfigBtn);
     }
     nodes.push(wrap);
-  }
-  if (/url\(#clip-/.test(clipAttr)) {
-    nodes.push(makeImageClipShapeGroup(el, isReadOnly));
-  }
-  return nodes;
-}
-*/
-function hookImagePreview(ctx) {
-  const { el, isReadOnly } = ctx;
-  const nodes = [];
-  const href = el.getAttribute('href') || el.getAttribute('xlink:href');
-  const clipAttr = el.getAttribute('clip-path') || '';
-
-  if (href) {
-    // 解析图片元信息
-    let mime = '';
-    let kb = 0;
-    let isInline = false;
-    if (href.startsWith('data:')) {
-      isInline = true;
-      const m = href.match(/^data:([^;]+);base64,/);
-      mime = m ? m[1] : 'image/*';
-      const b64Len = href.length - (href.indexOf(',') + 1);
-      kb = Math.round(b64Len * 0.75 / 1024);
-    } else {
-      mime = '外部链接';
-    }
-    const w = parseFloat(el.getAttribute('width')) || 0;
-    const h = parseFloat(el.getAttribute('height')) || 0;
-
-    const card = document.createElement('div');
-    card.className = 'attr-image-card';
-
-  // 缩略图
-    const thumb = document.createElement('div');
-    thumb.className = 'attr-image-card__thumb';
-    const img = document.createElement('img');
-    img.src = href; img.alt = '';
-    thumb.appendChild(img);
-    card.appendChild(thumb);
-
-    // 信息条
-    const info = document.createElement('div');
-    info.className = 'attr-image-card__info';
-    const line1 = document.createElement('div');
-    line1.className = 'attr-image-card__line';
-    line1.textContent = isInline
-      ? `🖼 内联图片 · ${kb} KB`
-      : `🔗 外部链接`;
-    info.appendChild(line1);
-    const line2 = document.createElement('div');
-    line2.className = 'attr-image-card__line attr-image-card__line--dim';
-    const dims = (w > 0 && h > 0) ? `${Math.round(w)} × ${Math.round(h)}` : '尺寸未设置';
-    line2.textContent = `${dims} · ${mime}`;
-    info.appendChild(line2);
-    card.appendChild(info);
-
-    // 操作按钮
-    if (!isReadOnly) {
-      const actions = document.createElement('div');
-      actions.className = 'attr-image-card__actions';
-      const replaceBtn = document.createElement('button');
-      replaceBtn.type = 'button';
-      replaceBtn.className = 'attr-image-card__btn';
-      replaceBtn.textContent = t('attrPanel.replaceImage') || '替换图片';
-      replaceBtn.addEventListener('click', () => {
-        imageFileInput.click();
-      });
-      actions.appendChild(replaceBtn);
-      card.appendChild(actions);
-    }
-
-    nodes.push(card);
   }
   if (/url\(#clip-/.test(clipAttr)) {
     nodes.push(makeImageClipShapeGroup(el, isReadOnly));
@@ -5834,7 +5708,6 @@ function ensureHeaderAddBtn(isAnim) {
   if (addBtn) addBtn.style.display = '';
   if (rmBtn) rmBtn.style.display = (el && hasAnyAnim(el)) ? '' : 'none';
 }
-
 menuSetCanvas.addEventListener('click', () => {
   closeAllMenus();
   if (!currentSvg) { showToast(t('toast.noSourceLocate')); return; }
@@ -8009,7 +7882,6 @@ function openFilterPicker(anchorEl, targetPath, attrName) {
   closeFilterPicker();
   const menu = document.createElement('div');
   menu.className = 'attr-anim-menu';
-
   const targetEl = currentSvg ? resolvePath(currentSvg, targetPath) : null;
   const curVal = targetEl ? (targetEl.getAttribute(attrName) || '') : '';
   const mCur = curVal.match(/url\(#([^)]+)\)/);
