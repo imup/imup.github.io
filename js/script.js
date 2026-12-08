@@ -5532,14 +5532,12 @@ function hookImagePreview(ctx) {
     const card = document.createElement('div');
     card.className = 'attr-image-card';
 
-    // 缩略图（点击查看原图）
+  // 缩略图
     const thumb = document.createElement('div');
     thumb.className = 'attr-image-card__thumb';
-    thumb.title = '点击查看原图';
     const img = document.createElement('img');
     img.src = href; img.alt = '';
     thumb.appendChild(img);
-    thumb.addEventListener('click', () => showImageViewer(href));
     card.appendChild(thumb);
 
     // 信息条
