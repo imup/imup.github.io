@@ -4208,6 +4208,7 @@ function doLocate(startPos, endPos) {
   const lineNo = posToLineNo(startPos);
   const run = () => {
     scrollCodeToLine(lineNo);
+    lockedScrollTop = codeEl.scrollTop;
     flashLocatedLine(lineNo);
   };
   if (isMobile) {
