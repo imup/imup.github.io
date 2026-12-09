@@ -1920,9 +1920,6 @@ codeEl.addEventListener('input', () => {
   clearTimeout(snapshotTimer);
   snapshotTimer = setTimeout(() => recordSnapshot(false), SNAPSHOT_DEBOUNCE_MS);
 });
-/*
-codeEl.addEventListener('scroll', syncScroll);
-*/
 codeEl.addEventListener('scroll', () => {
   lockedScrollTop = codeEl.scrollTop;
   syncScroll();
