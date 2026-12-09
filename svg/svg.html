@@ -2346,7 +2346,13 @@ codeEl.addEventListener('input', () => {
   }, 800);
 });
 
+/*
 codeEl.addEventListener('scroll', syncScroll);
+*/
+codeEl.addEventListener('scroll', () => {
+  lockedScrollTop = codeEl.scrollTop;
+  syncScroll();
+});
 
 function scrollToSelection() {
   const idx = codeEl.selectionStart;
