@@ -2277,6 +2277,7 @@ aiRefFileInput.addEventListener('change', async (e) => {
   e.target.value = '';
   if (files && files.length > 0) await handleAIRefFiles(files);
 });
+aiRefAddBtn.addEventListener('click', () => { if (aiRefFileInput) aiRefFileInput.click(); });
 
 if (btnAnimCycle) btnAnimCycle.addEventListener('click', cycleAnimState);
 btnUndo.addEventListener('click', undo);
