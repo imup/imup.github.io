@@ -2803,7 +2803,11 @@ codeEl.addEventListener('input', () => {
     }
   }, 800);
 });
-codeEl.addEventListener('scroll', syncScroll);
+codeEl.addEventListener('scroll', () => {
+  lockedScrollTop = codeEl.scrollTop;
+  syncScroll();
+});
+
 codeEl.addEventListener('keydown', e => {
   const mod = e.ctrlKey || e.metaKey;
   if (mod && !e.altKey) {
