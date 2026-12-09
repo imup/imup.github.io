@@ -6436,7 +6436,7 @@ function isAIConfigured(id) {
 }
 function getModelLabel(id) {
   const conf = aiConfig.configs[id];
-  if (id === 'custom' && conf && conf.displayName) return conf.displayName;
+  if (conf && conf.displayName) return conf.displayName;
   return AI_PRESETS[id] ? AI_PRESETS[id].label : id;
 }
 
@@ -6975,14 +6975,9 @@ function openAISettings(id) {
   const conf = aiConfig.configs[id];
   editingAIModelId = id;
 
-  if (id === 'custom') {
-    aiModalTitle.textContent = '添加自定义模型';
-    aiModalDisplayNameRow.hidden = false;
-    aiModalDisplayName.value = (conf && conf.displayName) || '';
-  } else {
-    aiModalTitle.textContent = '配置 ' + preset.label;
-    aiModalDisplayNameRow.hidden = true;
-  }
+  aiModalTitle.textContent = id === 'custom' ? '添加自定义模型' : '配置 ' + preset.label;
+  aiModalDisplayNameRow.hidden = false;
+  aiModalDisplayName.value = (conf && conf.displayName) || (id === 'custom' ? '' : preset.label);
 
   aiModalEndpoint.value = (conf && conf.endpoint) || preset.endpoint || '';
   aiModalModelId.value = (conf && conf.model) || preset.model || '';
