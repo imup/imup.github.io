@@ -109,15 +109,6 @@ const aiModalTest           = $('aiModalTest');
 const aiModalCancel         = $('aiModalCancel');
 const aiModalSave           = $('aiModalSave');
 const codeAreaEl            = $('codeArea');
-const aiRefChips            = $('aiRefChips');
-const btnAIAttach           = $('btnAIAttach');
-const aiRefFileInput        = $('aiRefFileInput');
-const aiRefModalMask        = $('aiRefModalMask');
-const aiRefList             = $('aiRefList');
-const aiRefEmpty            = $('aiRefEmpty');
-const aiRefAddBtn           = $('aiRefAddBtn');
-const aiRefModalClose       = $('aiRefModalClose');
-const aiModalVision         = $('aiModalVision');
 
 let content       = null;
 let CONFIG        = null;
@@ -170,10 +161,10 @@ const AI_STORE_KEY = 'svg-editor.ai.v1';
 const AI_HISTORY_LIMIT = 10;
 
 const AI_PRESETS = {
-  deepseek: { label: 'DeepSeek', endpoint: 'https://api.deepseek.com/v1/chat/completions', model: 'deepseek-chat', tools: true, vision: false },
-  openai:   { label: 'ChatGPT',  endpoint: 'https://api.openai.com/v1/chat/completions',     model: 'gpt-4o-mini',   tools: true, vision: true  },
-  gemini:   { label: 'Gemini',   endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', model: 'gemini-2.5-flash', tools: true, vision: true },
-  custom:   { label: '自定义',   endpoint: '', model: '', tools: false, vision: false }
+  deepseek: { label: 'DeepSeek', endpoint: 'https://api.deepseek.com/v1/chat/completions', model: 'deepseek-chat', tools: true },
+  openai:   { label: 'ChatGPT',  endpoint: 'https://api.openai.com/v1/chat/completions',     model: 'gpt-4o-mini',   tools: true },
+  gemini:   { label: 'Gemini',   endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', model: 'gemini-2.5-flash', tools: true },
+  custom:   { label: '自定义',   endpoint: '', model: '', tools: false }
 };
 
 const AI_TOOLS = [
@@ -232,8 +223,6 @@ let editingAIModelId = null;
 let modalTestAbort = null;
 let sessionSelectionStart = null;
 let sessionSelectionEnd = null;
-const AI_REF_LIMIT = 5;
-let aiRefImages = [];
 
 const ANIM_ICON_PLAY = '<polygon points="7,5 19,12 7,19"/>';
 const ANIM_ICON_LOOP = '<path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>';
@@ -2244,7 +2233,7 @@ aiModalSave.addEventListener('click', () => {
   const apiKey = aiModalApiKey.value.trim();
   if (!endpoint) { showToast('请填写 API Endpoint'); return; }
   if (!apiKey) { showToast('请填写 API Key'); return; }
-  const conf = { endpoint, model, apiKey, tools: !!aiModalTools.checked, vision: !!aiModalVision.checked };
+  const conf = { endpoint, model, apiKey, tools: !!aiModalTools.checked };
   if (id === 'custom') conf.displayName = aiModalDisplayName.value.trim() || '自定义';
   aiConfig.configs[id] = conf;
   aiConfig.current = id;
@@ -2266,18 +2255,6 @@ aiModalTest.addEventListener('click', testAIConnection);
 aiModalEndpoint.addEventListener('input', updateTestBtnState);
 aiModalApiKey.addEventListener('input', updateTestBtnState);
 aiModalMask.addEventListener('click', (e) => { if (e.target === aiModalMask) closeAISettings(); });
-
-/* ===== AI 参考图事件 ===== */
-btnAIAttach.addEventListener('click', openAIRefManager);
-aiRefModalClose.addEventListener('click', closeAIRefManager);
-aiRefModalMask.addEventListener('click', (e) => { if (e.target === aiRefModalMask) closeAIRefManager(); });
-aiRefAddBtn.addEventListener('click', () => { aiRefFileInput.click(); });
-aiRefFileInput.addEventListener('change', async (e) => {
-  const files = e.target.files;
-  e.target.value = '';
-  if (files && files.length > 0) await handleAIRefFiles(files);
-});
-aiRefAddBtn.addEventListener('click', () => { if (aiRefFileInput) aiRefFileInput.click(); });
 
 if (btnAnimCycle) btnAnimCycle.addEventListener('click', cycleAnimState);
 btnUndo.addEventListener('click', undo);
@@ -6437,7 +6414,7 @@ function isAIConfigured(id) {
 }
 function getModelLabel(id) {
   const conf = aiConfig.configs[id];
-  if (conf && conf.displayName) return conf.displayName;
+  if (id === 'custom' && conf && conf.displayName) return conf.displayName;
   return AI_PRESETS[id] ? AI_PRESETS[id].label : id;
 }
 
@@ -6450,7 +6427,6 @@ function openAIPanel() {
   btnAI.title = '代码编辑';
   btnAI.setAttribute('aria-label', '代码编辑');
   updateSendState();
-  renderAIRefChips();
   setTimeout(() => { try { aiInput.focus(); } catch (_) {} }, 80);
 }
 function closeAIPanel() {
@@ -6466,155 +6442,6 @@ function closeAIPanel() {
 }
 function updateSendState() {
   btnAISend.disabled = aiSending || !isAIConfigured(aiConfig.current);
-  if (btnAIAttach) {
-    const canVision = currentModelSupportsVision();
-    btnAIAttach.disabled = aiSending || !canVision;
-    btnAIAttach.title = canVision ? '管理参考图' : '当前模型不支持图片输入';
-  }
-}
-
-/* ===== AI 参考图 ===== */
-function currentModelSupportsVision() {
-  const id = aiConfig.current;
-  if (!id || !isAIConfigured(id)) return false;
-  return !!aiConfig.configs[id].vision;
-}
-
-function renderAIRefChips() {
-  const checked = aiRefImages.filter(x => x.checked);
-  if (checked.length === 0) {
-    aiRefChips.hidden = true;
-    aiRefChips.innerHTML = '';
-    return;
-  }
-  aiRefChips.hidden = false;
-  aiRefChips.innerHTML = '';
-  checked.forEach(item => {
-    const chip = document.createElement('div');
-    chip.className = 'ai-ref-chip';
-    chip.title = item.name;
-    const thumb = document.createElement('img');
-    thumb.className = 'ai-ref-chip__thumb';
-    thumb.src = item.base64;
-    thumb.alt = '';
-    chip.appendChild(thumb);
-    const name = document.createElement('span');
-    name.className = 'ai-ref-chip__name';
-    name.textContent = item.name;
-    chip.appendChild(name);
-    aiRefChips.appendChild(chip);
-  });
-}
-
-function renderAIRefManager() {
-  aiRefList.innerHTML = '';
-  if (aiRefImages.length === 0) {
-    aiRefEmpty.hidden = false;
-    return;
-  }
-  aiRefEmpty.hidden = true;
-  aiRefImages.forEach(item => {
-    const row = document.createElement('div');
-    row.className = 'ai-ref-item';
-
-    const cb = document.createElement('input');
-    cb.type = 'checkbox';
-    cb.className = 'ai-ref-item__cb';
-    cb.checked = item.checked;
-    cb.addEventListener('change', () => {
-      item.checked = cb.checked;
-      renderAIRefChips();
-    });
-    row.appendChild(cb);
-
-    const thumb = document.createElement('img');
-    thumb.className = 'ai-ref-item__thumb';
-    thumb.src = item.base64;
-    thumb.alt = '';
-    row.appendChild(thumb);
-
-    const info = document.createElement('div');
-    info.className = 'ai-ref-item__info';
-    const name = document.createElement('div');
-    name.className = 'ai-ref-item__name';
-    name.textContent = item.name;
-    name.title = item.name;
-    info.appendChild(name);
-    const size = document.createElement('div');
-    size.className = 'ai-ref-item__size';
-    size.textContent = (item.size / 1024).toFixed(0) + ' KB · ' + (item.mime || 'image');
-    info.appendChild(size);
-    row.appendChild(info);
-
-    const del = document.createElement('button');
-    del.type = 'button';
-    del.className = 'ai-ref-item__del';
-    del.textContent = '×';
-    del.title = '删除';
-    del.addEventListener('click', () => {
-      aiRefImages = aiRefImages.filter(x => x.id !== item.id);
-      renderAIRefManager();
-      renderAIRefChips();
-      updateSendState();
-    });
-    row.appendChild(del);
-
-    aiRefList.appendChild(row);
-  });
-}
-
-function openAIRefManager() {
-  if (!currentModelSupportsVision()) {
-    showToast('当前模型不支持图片输入');
-    return;
-  }
-  renderAIRefManager();
-  aiRefModalMask.hidden = false;
-}
-function closeAIRefManager() {
-  aiRefModalMask.hidden = true;
-}
-
-function readAIImageFile(file) {
-  return new Promise((resolve, reject) => {
-    if (!file.type || !file.type.startsWith('image/')) { reject(new Error('不是图片文件')); return; }
-    if (file.size > 10 * 1024 * 1024) { reject(new Error('超过 10MB')); return; }
-    const r = new FileReader();
-    r.onload = () => resolve(r.result);
-    r.onerror = () => reject(new Error('读取失败'));
-    r.readAsDataURL(file);
-  });
-}
-
-async function handleAIRefFiles(files) {
-  const list = Array.from(files || []);
-  if (list.length === 0) return;
-  const remain = AI_REF_LIMIT - aiRefImages.length;
-  if (remain <= 0) { showToast('最多 ' + AI_REF_LIMIT + ' 张参考图'); return; }
-  const take = list.slice(0, remain);
-  let success = 0;
-  for (const file of take) {
-    try {
-      const base64 = await readAIImageFile(file);
-      aiRefImages.push({
-        id: 'ref_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-        name: file.name || 'image',
-        base64,
-        mime: file.type,
-        size: file.size,
-        checked: true
-      });
-      success++;
-    } catch (err) {
-      showToast(`「${file.name}」${err.message}`);
-    }
-  }
-  if (list.length > take.length) {
-    showToast(`已添加 ${success} 张，超出上限 ${AI_REF_LIMIT} 张的部分已忽略`);
-  }
-  renderAIRefManager();
-  renderAIRefChips();
-  updateSendState();
 }
 
 function appendAIMsg(role, text) {
@@ -6762,20 +6589,13 @@ async function callChatAPI(conf, messages, withTools) {
   return res.json();
 }
 
-async function runConversation(conf, useTools, images) {
+async function runConversation(conf, useTools) {
   const apiMessages = [{ role: 'system', content: getSystemPrompt(useTools) }];
   for (let i = 0; i < aiHistory.length - 1; i++) {
     apiMessages.push({ role: aiHistory[i].role, content: aiHistory[i].content });
   }
   const currentUser = aiHistory[aiHistory.length - 1];
-  let userContent = currentUser.content;
-  if (images && images.length > 0) {
-    userContent = [{ type: 'text', text: currentUser.content }];
-    images.forEach(img => {
-      userContent.push({ type: 'image_url', image_url: { url: img.base64 } });
-    });
-  }
-  apiMessages.push({ role: 'user', content: userContent });
+  apiMessages.push({ role: 'user', content: currentUser.content });
 
   const MAX_ROUNDS = 6;
   let pendingWrite = null;
@@ -6833,11 +6653,6 @@ async function sendAIMessage() {
   sessionSelectionStart = codeEl.selectionStart;
   sessionSelectionEnd = codeEl.selectionEnd;
 
-  const canVision = !!conf.vision;
-  const selectedImages = canVision
-    ? aiRefImages.filter(x => x.checked).map(x => ({ base64: x.base64, mime: x.mime }))
-    : [];
-
   aiSending = true;
   updateSendState();
   aiInput.value = '';
@@ -6854,7 +6669,7 @@ async function sendAIMessage() {
 
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      result = await runConversation(conf, useTools, selectedImages);
+      result = await runConversation(conf, useTools);
       break;
     } catch (err) {
       lastErr = err;
@@ -6976,15 +6791,19 @@ function openAISettings(id) {
   const conf = aiConfig.configs[id];
   editingAIModelId = id;
 
-  aiModalTitle.textContent = id === 'custom' ? '添加自定义模型' : '配置 ' + preset.label;
-  aiModalDisplayNameRow.hidden = false;
-  aiModalDisplayName.value = (conf && conf.displayName) || (id === 'custom' ? '' : preset.label);
+  if (id === 'custom') {
+    aiModalTitle.textContent = '添加自定义模型';
+    aiModalDisplayNameRow.hidden = false;
+    aiModalDisplayName.value = (conf && conf.displayName) || '';
+  } else {
+    aiModalTitle.textContent = '配置 ' + preset.label;
+    aiModalDisplayNameRow.hidden = true;
+  }
 
   aiModalEndpoint.value = (conf && conf.endpoint) || preset.endpoint || '';
   aiModalModelId.value = (conf && conf.model) || preset.model || '';
   aiModalApiKey.value = (conf && conf.apiKey) || '';
   aiModalTools.checked = (conf && typeof conf.tools === 'boolean') ? conf.tools : !!preset.tools;
-  aiModalVision.checked = (conf && typeof conf.vision === 'boolean') ? conf.vision : !!preset.vision;
   aiModalDelete.hidden = !conf;
   showModalTestResult('', '');
   updateTestBtnState();
