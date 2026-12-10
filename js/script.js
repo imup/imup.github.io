@@ -2272,9 +2272,9 @@ if (btnAIAttach) btnAIAttach.addEventListener('click', () => {
   aiRefFileInput.click();
 });
 if (aiRefFileInput) aiRefFileInput.addEventListener('change', async (e) => {
-  const files = e.target.files;
-  e.target.value = '';
-  if (files && files.length > 0) await handleAIRefFiles(files);
+  const files = Array.from(e.target.files || []);   // 先复制为普通数组
+  e.target.value = '';                              // 再清空 input（不会影响已复制的数组）
+  if (files.length > 0) await handleAIRefFiles(files);
 });
 
 if (btnAnimCycle) btnAnimCycle.addEventListener('click', cycleAnimState);
