@@ -109,6 +109,10 @@ const aiModalTest           = $('aiModalTest');
 const aiModalCancel         = $('aiModalCancel');
 const aiModalSave           = $('aiModalSave');
 const codeAreaEl            = $('codeArea');
+const aiImageBar       = $('aiImageBar');
+const btnAIAttach      = $('btnAIAttach');
+const aiRefFileInput   = $('aiRefFileInput');
+const aiModalVision    = $('aiModalVision');
 
 let content       = null;
 let CONFIG        = null;
@@ -161,10 +165,10 @@ const AI_STORE_KEY = 'svg-editor.ai.v1';
 const AI_HISTORY_LIMIT = 10;
 
 const AI_PRESETS = {
-  deepseek: { label: 'DeepSeek', endpoint: 'https://api.deepseek.com/v1/chat/completions', model: 'deepseek-chat', tools: true },
-  openai:   { label: 'ChatGPT',  endpoint: 'https://api.openai.com/v1/chat/completions',     model: 'gpt-4o-mini',   tools: true },
-  gemini:   { label: 'Gemini',   endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', model: 'gemini-2.5-flash', tools: true },
-  custom:   { label: '自定义',   endpoint: '', model: '', tools: false }
+  deepseek: { label: 'DeepSeek', endpoint: 'https://api.deepseek.com/v1/chat/completions', model: 'deepseek-chat', tools: true, vision: false },
+  openai:   { label: 'ChatGPT',  endpoint: 'https://api.openai.com/v1/chat/completions',     model: 'gpt-4o-mini',   tools: true, vision: true  },
+  gemini:   { label: 'Gemini',   endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', model: 'gemini-2.5-flash', tools: true, vision: true },
+  custom:   { label: '自定义',   endpoint: '', model: '', tools: false, vision: false }
 };
 
 const AI_TOOLS = [
@@ -223,6 +227,8 @@ let editingAIModelId = null;
 let modalTestAbort = null;
 let sessionSelectionStart = null;
 let sessionSelectionEnd = null;
+const AI_REF_LIMIT = 5;
+let aiRefImages = [];
 
 const ANIM_ICON_PLAY = '<polygon points="7,5 19,12 7,19"/>';
 const ANIM_ICON_LOOP = '<path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>';
@@ -2233,7 +2239,12 @@ aiModalSave.addEventListener('click', () => {
   const apiKey = aiModalApiKey.value.trim();
   if (!endpoint) { showToast('请填写 API Endpoint'); return; }
   if (!apiKey) { showToast('请填写 API Key'); return; }
-  const conf = { endpoint, model, apiKey, tools: !!aiModalTools.checked };
+  const conf = {
+    endpoint, model, apiKey,
+    tools: !!aiModalTools.checked,
+    vision: !!(aiModalVision && aiModalVision.checked)
+  };
+  
   if (id === 'custom') conf.displayName = aiModalDisplayName.value.trim() || '自定义';
   aiConfig.configs[id] = conf;
   aiConfig.current = id;
@@ -2255,6 +2266,16 @@ aiModalTest.addEventListener('click', testAIConnection);
 aiModalEndpoint.addEventListener('input', updateTestBtnState);
 aiModalApiKey.addEventListener('input', updateTestBtnState);
 aiModalMask.addEventListener('click', (e) => { if (e.target === aiModalMask) closeAISettings(); });
+/* ===== AI 参考图事件 ===== */
+if (btnAIAttach) btnAIAttach.addEventListener('click', () => {
+  if (!aiRefFileInput) return;
+  aiRefFileInput.click();
+});
+if (aiRefFileInput) aiRefFileInput.addEventListener('change', async (e) => {
+  const files = e.target.files;
+  e.target.value = '';
+  if (files && files.length > 0) await handleAIRefFiles(files);
+});
 
 if (btnAnimCycle) btnAnimCycle.addEventListener('click', cycleAnimState);
 btnUndo.addEventListener('click', undo);
@@ -6427,6 +6448,7 @@ function openAIPanel() {
   btnAI.title = '代码编辑';
   btnAI.setAttribute('aria-label', '代码编辑');
   updateSendState();
+  renderAIImageBar();
   setTimeout(() => { try { aiInput.focus(); } catch (_) {} }, 80);
 }
 function closeAIPanel() {
@@ -6440,8 +6462,154 @@ function closeAIPanel() {
   try { aiInput.blur(); } catch (_) {}
   syncScroll();
 }
+
 function updateSendState() {
   btnAISend.disabled = aiSending || !isAIConfigured(aiConfig.current);
+  if (btnAIAttach) {
+    const canVision = currentModelSupportsVision();
+    btnAIAttach.disabled = aiSending || btnAIAttach.classList.contains('is-loading');
+    btnAIAttach.title = canVision ? '附加参考图' : '当前模型不支持图片（上传后发送时忽略）';
+  }
+}
+
+/* ===== AI 参考图 ===== */
+function currentModelSupportsVision() {
+  const id = aiConfig.current;
+  if (!id || !isAIConfigured(id)) return false;
+  return !!aiConfig.configs[id].vision;
+}
+
+function readAIImageFile(file) {
+  return new Promise((resolve, reject) => {
+    if (!file.type || !file.type.startsWith('image/')) { reject(new Error('不是图片文件')); return; }
+    if (file.size > 10 * 1024 * 1024) { reject(new Error('超过 10MB')); return; }
+    const r = new FileReader();
+    r.onload = () => resolve(r.result);
+    r.onerror = () => reject(new Error('读取失败'));
+    r.readAsDataURL(file);
+  });
+}
+
+function compressRefImage(dataUrl, maxSide) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const ow = img.naturalWidth, oh = img.naturalHeight;
+      if (ow <= maxSide && oh <= maxSide) {
+        resolve({ dataUrl, width: ow, height: oh, compressed: false });
+        return;
+      }
+      let w = ow, h = oh;
+      if (w > h) { h = Math.round(h * maxSide / w); w = maxSide; }
+      else { w = Math.round(w * maxSide / h); h = maxSide; }
+      const canvas = document.createElement('canvas');
+      canvas.width = w; canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) { resolve({ dataUrl, width: ow, height: oh, compressed: false }); return; }
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(img, 0, 0, w, h);
+      const isPng = /^data:image\/png/i.test(dataUrl);
+      let out;
+      if (isPng) {
+        out = canvas.toDataURL('image/png');
+        if (out.length >= dataUrl.length) {
+          resolve({ dataUrl, width: ow, height: oh, compressed: false });
+          return;
+        }
+      } else {
+        out = canvas.toDataURL('image/jpeg', 0.85);
+      }
+      resolve({ dataUrl: out, width: w, height: h, compressed: true });
+    };
+    img.onerror = () => resolve({ dataUrl, width: 0, height: 0, compressed: false });
+    img.src = dataUrl;
+  });
+}
+
+async function handleAIRefFiles(files) {
+  const list = Array.from(files || []);
+  if (list.length === 0) return;
+  const remain = AI_REF_LIMIT - aiRefImages.length;
+  if (remain <= 0) { showToast('最多 ' + AI_REF_LIMIT + ' 张参考图'); return; }
+  const take = list.slice(0, remain);
+  if (btnAIAttach) {
+    btnAIAttach.classList.add('is-loading');
+    btnAIAttach.disabled = true;
+  }
+  let success = 0;
+  for (const file of take) {
+    try {
+      const rawBase64 = await readAIImageFile(file);
+      const c = await compressRefImage(rawBase64, 1024);
+      aiRefImages.push({
+        id: 'ref_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        name: file.name || 'image',
+        base64: c.dataUrl
+      });
+      success++;
+    } catch (err) {
+      showToast('「' + file.name + '」' + err.message);
+    }
+  }
+  if (btnAIAttach) {
+    btnAIAttach.classList.remove('is-loading');
+  }
+  if (list.length > take.length) {
+    showToast('已添加 ' + success + ' 张，超出上限 ' + AI_REF_LIMIT + ' 张的部分已忽略');
+  } else if (success > 0) {
+    showToast('已添加 ' + success + ' 张参考图');
+  } else {
+    showToast('添加失败');
+  }
+  renderAIImageBar();
+  updateSendState();
+}
+
+function renderAIImageBar() {
+  if (!aiImageBar) return;
+  if (aiRefImages.length === 0) {
+    aiImageBar.hidden = true;
+    aiImageBar.innerHTML = '';
+    return;
+  }
+  aiImageBar.hidden = false;
+  aiImageBar.innerHTML = '';
+
+  const canVision = currentModelSupportsVision();
+  const prefix = document.createElement('span');
+  prefix.className = 'ai-image-bar__text';
+  if (!canVision) {
+    prefix.textContent = '当前模型不支持图片，仅发送文本：';
+  } else {
+    prefix.textContent = '本次发送 ' + aiRefImages.length + ' 张：';
+  }
+  aiImageBar.appendChild(prefix);
+
+  aiRefImages.forEach(item => {
+    const chip = document.createElement('span');
+    chip.className = 'ai-image-bar__chip' + (canVision ? '' : ' is-disabled');
+    chip.title = item.name;
+
+    const nameSpan = document.createElement('span');
+    nameSpan.textContent = item.name.length > 12 ? item.name.slice(0, 12) + '…' : item.name;
+    chip.appendChild(nameSpan);
+
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'ai-image-bar__chip-del';
+    del.textContent = '×';
+    del.title = '移除';
+    del.addEventListener('click', (e) => {
+      e.stopPropagation();
+      aiRefImages = aiRefImages.filter(x => x.id !== item.id);
+      renderAIImageBar();
+      updateSendState();
+    });
+    chip.appendChild(del);
+
+    aiImageBar.appendChild(chip);
+  });
 }
 
 function appendAIMsg(role, text) {
@@ -6589,13 +6757,20 @@ async function callChatAPI(conf, messages, withTools) {
   return res.json();
 }
 
-async function runConversation(conf, useTools) {
+async function runConversation(conf, useTools, images) {
   const apiMessages = [{ role: 'system', content: getSystemPrompt(useTools) }];
   for (let i = 0; i < aiHistory.length - 1; i++) {
     apiMessages.push({ role: aiHistory[i].role, content: aiHistory[i].content });
   }
   const currentUser = aiHistory[aiHistory.length - 1];
-  apiMessages.push({ role: 'user', content: currentUser.content });
+  let userContent = currentUser.content;
+  if (images && images.length > 0) {
+    userContent = [{ type: 'text', text: currentUser.content }];
+    images.forEach(img => {
+      userContent.push({ type: 'image_url', image_url: { url: img.base64 } });
+    });
+  }
+  apiMessages.push({ role: 'user', content: userContent });
 
   const MAX_ROUNDS = 6;
   let pendingWrite = null;
@@ -6653,6 +6828,11 @@ async function sendAIMessage() {
   sessionSelectionStart = codeEl.selectionStart;
   sessionSelectionEnd = codeEl.selectionEnd;
 
+  const canVision = !!conf.vision;
+  const selectedImages = canVision
+    ? aiRefImages.map(x => ({ base64: x.base64 }))
+    : [];
+
   aiSending = true;
   updateSendState();
   aiInput.value = '';
@@ -6669,7 +6849,7 @@ async function sendAIMessage() {
 
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      result = await runConversation(conf, useTools);
+      result = await runConversation(conf, useTools, selectedImages);
       break;
     } catch (err) {
       lastErr = err;
@@ -6804,6 +6984,9 @@ function openAISettings(id) {
   aiModalModelId.value = (conf && conf.model) || preset.model || '';
   aiModalApiKey.value = (conf && conf.apiKey) || '';
   aiModalTools.checked = (conf && typeof conf.tools === 'boolean') ? conf.tools : !!preset.tools;
+  if (aiModalVision) {
+    aiModalVision.checked = (conf && typeof conf.vision === 'boolean') ? conf.vision : !!preset.vision;
+  }
   aiModalDelete.hidden = !conf;
   showModalTestResult('', '');
   updateTestBtnState();
