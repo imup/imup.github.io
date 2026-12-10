@@ -1636,6 +1636,75 @@ body{
 .ai-modal__hint{ margin-top:4px; font-size:11px; color:#94a3b8; line-height:1.4; }
 .modal__actions--split .btn{ flex:0 0 auto; min-width:56px; padding:0 14px; }
 .modal__actions--split .spacer{ flex:1 1 auto; }
+/* ===== AI 参考图信息栏 ===== */
+.ai-attach{
+  flex:0 0 auto;
+  width:32px;height:32px;
+  display:grid;place-items:center;
+  color:#94a3b8;background:transparent;
+  border:0;border-radius:50%;
+  cursor:pointer;touch-action:manipulation;
+  transition:background .14s,color .14s;
+  outline:none;-webkit-tap-highlight-color:transparent;
+  margin-bottom:2px;
+}
+.ai-attach:hover:not(:disabled){background:#334155;color:#f1f5f9;}
+.ai-attach:disabled{opacity:.35;cursor:not-allowed;}
+.ai-attach.is-loading svg{animation:aiSpin 1s linear infinite;opacity:.6;}
+@keyframes aiSpin{to{transform:rotate(360deg);}}
+
+.ai-image-bar{
+  flex:0 0 auto;
+  display:flex;flex-wrap:wrap;gap:6px;align-items:center;
+  padding:6px 12px;
+  background:#0b1220;
+  border-top:1px solid #1e293b;
+  font-size:11.5px;color:#94a3b8;
+  line-height:1.4;
+}
+.ai-image-bar[hidden]{display:none;}
+.ai-image-bar__text{flex:0 0 auto;}
+
+.ai-image-bar__chip{
+  display:inline-flex;align-items:center;gap:4px;
+  padding:2px 4px 2px 8px;
+  background:#1e3a5f;color:#93c5fd;
+  border-radius:10px;
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  font-size:11px;
+  max-width:180px;
+  line-height:1.4;
+  vertical-align:middle;
+}
+.ai-image-bar__chip.is-disabled{
+  background:#1e293b;color:#64748b;
+}
+.ai-image-bar__chip.is-disabled > span{
+  text-decoration:line-through;
+}
+.ai-image-bar__chip > span{
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  flex:0 1 auto;min-width:0;
+}
+.ai-image-bar__chip-del{
+  flex:0 0 auto;
+  width:16px;height:16px;padding:0;
+  display:grid;place-items:center;
+  font-size:12px;line-height:1;
+  color:#f87171;background:transparent;
+  border:0;border-radius:50%;
+  cursor:pointer;
+  text-decoration:none;
+  transition:background .12s;
+}
+.ai-image-bar__chip-del:hover{background:#3f1d1d;}
+.ai-image-bar__chip.is-disabled .ai-image-bar__chip-del{
+  color:#7f1d1d;
+}
+.ai-image-bar__chip.is-disabled .ai-image-bar__chip-del:hover{
+  background:#3f1d1d;
+  color:#f87171;
+}
 
 @media (max-height: 480px){
   .editor{min-height:80px;}
