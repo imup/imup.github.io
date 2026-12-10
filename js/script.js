@@ -2266,14 +2266,14 @@ aiModalTest.addEventListener('click', testAIConnection);
 aiModalEndpoint.addEventListener('input', updateTestBtnState);
 aiModalApiKey.addEventListener('input', updateTestBtnState);
 aiModalMask.addEventListener('click', (e) => { if (e.target === aiModalMask) closeAISettings(); });
-/* ===== AI 参考图事件 ===== */
+
 if (btnAIAttach) btnAIAttach.addEventListener('click', () => {
   if (!aiRefFileInput) return;
   aiRefFileInput.click();
 });
 if (aiRefFileInput) aiRefFileInput.addEventListener('change', async (e) => {
-  const files = Array.from(e.target.files || []);   // 先复制为普通数组
-  e.target.value = '';                              // 再清空 input（不会影响已复制的数组）
+  const files = Array.from(e.target.files || []);
+  e.target.value = '';
   if (files.length > 0) await handleAIRefFiles(files);
 });
 
@@ -6472,7 +6472,6 @@ function updateSendState() {
   }
 }
 
-/* ===== AI 参考图 ===== */
 function currentModelSupportsVision() {
   const id = aiConfig.current;
   if (!id || !isAIConfigured(id)) return false;
