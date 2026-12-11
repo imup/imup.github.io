@@ -2004,11 +2004,6 @@ let lockedScrollTop = 0;
 codeEl.addEventListener('focus', () => {
   requestAnimationFrame(() => { codeEl.scrollTop = lockedScrollTop; syncScroll(); });
 });
-if (window.visualViewport) {
-  window.visualViewport.addEventListener('scroll', () => {
-    if (window.visualViewport.offsetTop === 0 && Math.abs(window.scrollY) > 1) window.scrollTo(0, 0);
-  });
-}
 
 codeEl.addEventListener('input', () => {
   lockedScrollTop = codeEl.scrollTop;
@@ -6457,23 +6452,6 @@ function setMobileView(view) {
   document.documentElement.style.setProperty('--ed-sbw', w + 'px');
 })();
 
-if (window.visualViewport) {
-  let vvRaf = 0;
-  const onVVResize = () => {
-    if (vvRaf) return;
-    vvRaf = requestAnimationFrame(() => {
-      vvRaf = 0;
-      const vv = window.visualViewport;
-      appEl.style.height = (vv.height < window.innerHeight - 100) ? (vv.height + 'px') : '';
-      invalidatePreviewRect();
-      if (currentSvg) {
-        if (isFitMode) fitToView();
-        else applyPreviewTransform();
-      }
-    });
-  };
-  window.visualViewport.addEventListener('resize', onVVResize);
-}
 (function setupPreventPageZoom() {
   const isPreviewTarget = (target) =>
     !!(target && target.closest && target.closest('#previewWrap'));
