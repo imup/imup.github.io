@@ -226,6 +226,7 @@ let aiSending = false;
 let editingAIModelId = null;
 let modalTestAbort = null;
 let sessionSelectionStart = null;
+let sessionSelectionEnd = null;
 let sessionCodeSnapshot = null;
 let aiDiffLines = new Set();
 let aiDiffClearTimer = 0;
@@ -299,7 +300,7 @@ function showError(msg) {
     const fixBtn = document.createElement('button');
     fixBtn.type = 'button';
     fixBtn.className = 'error__fix';
-    fixBtn.textContent = 'AI修复';
+    fixBtn.textContent = 'AI 修复';
     fixBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       handleAIFix(msg);
@@ -379,6 +380,12 @@ function markAIDiff(oldCode, newCode) {
 function clearAIDiff() {
   aiDiffLines.clear();
   lineNodes.forEach(node => node.classList.remove('is-diff-changed'));
+}
+
+function showWarning(msg) {
+  if (!errorEl.hidden) return;
+  warningText.textContent = msg;
+  warningBar.hidden = false;
 }
 function hideWarning() { warningBar.hidden = true; }
 function updateButtons() {
@@ -1598,13 +1605,6 @@ function renderEditor() {
     container.appendChild(sp);
     lineNodes.push(sp);
   }
-  for (let i = newLen; i < oldLen; i++) container.removeChild(lineNodes[i]);
-  lineNodes.length = newLen;
-  lastLineHtmls = lineHtmls;
-  updateCurrentLineHighlight();
-  observeLinesForWrap();
-  syncScroll();
-}
 let renderEditorRafId = 0;
 function scheduleRenderEditor() {
   if (renderEditorRafId) return;
@@ -6899,7 +6899,7 @@ async function runConversation(conf, useTools, images) {
     }
     if (pendingWrite) break;
   }
-    if (pendingWrite) {
+  if (pendingWrite) {
     const conflictDropped = pendingAppend.length > 0 || !!pendingReplace;
     return { action: 'write', code: pendingWrite.code, explanation: pendingWrite.explanation, conflictDropped };
   }
