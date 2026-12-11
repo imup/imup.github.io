@@ -227,6 +227,9 @@ let editingAIModelId = null;
 let modalTestAbort = null;
 let sessionSelectionStart = null;
 let sessionSelectionEnd = null;
+let sessionCodeSnapshot = null;
+let aiDiffLines = new Set();
+let aiDiffClearTimer = 0;
 const AI_REF_LIMIT = 5;
 let aiRefImages = [];
 
@@ -288,9 +291,96 @@ errorEl.hidden = true;
 errorEl.setAttribute('role', 'alert');
 previewWrap.appendChild(errorEl);
 function showError(msg) {
-  if (msg) { errorEl.textContent = msg; errorEl.hidden = false; warningBar.hidden = true; }
-  else { errorEl.hidden = true; errorEl.textContent = ''; }
+  if (msg) {
+    errorEl.innerHTML = '';
+    const text = document.createElement('div');
+    text.textContent = msg;
+    errorEl.appendChild(text);
+    const fixBtn = document.createElement('button');
+    fixBtn.type = 'button';
+    fixBtn.className = 'error__fix';
+    fixBtn.textContent = 'AI 修复';
+    fixBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      handleAIFix(msg);
+    });
+    errorEl.appendChild(fixBtn);
+    errorEl.hidden = false;
+    warningBar.hidden = true;
+  } else {
+    errorEl.hidden = true;
+    errorEl.innerHTML = '';
+  }
 }
+function handleAIFix(errMessage) {
+  const m = errMessage.match(/第\s*(\d+)\s*行/);
+  if (!m) { showToast('无法从错误信息中定位行号'); return; }
+  const lineNo = parseInt(m[1], 10);
+  const lines = codeEl.value.split('\n');
+  if (lineNo < 1 || lineNo > lines.length) { showToast('错误行超出代码范围'); return; }
+
+  const currentId = aiConfig.current;
+  if (!currentId || !isAIConfigured(currentId)) {
+    showToast('请先配置 AI 模型');
+    openAISettings(currentId || 'deepseek');
+    return;
+  }
+
+  const startLine = Math.max(0, lineNo - 4);
+  const endLine = Math.min(lines.length - 1, lineNo + 2);
+  let startOffset = 0;
+  for (let i = 0; i < startLine; i++) startOffset += lines[i].length + 1;
+  let endOffset = startOffset;
+  for (let i = startLine; i <= endLine; i++) {
+    endOffset += lines[i].length;
+    if (i < endLine) endOffset += 1;
+  }
+  try {
+    codeEl.focus({ preventScroll: true });
+    codeEl.setSelectionRange(startOffset, endOffset);
+  } catch (_) {}
+
+  openAIPanel();
+  const prompt = '我的 SVG 代码报错："' + errMessage + '"\n\n' +
+    '我已经选中了错误附近的代码（第 ' + (startLine + 1) + ' 到 ' + (endLine + 1) + ' 行）。\n' +
+    '请只修复其中的错误，保持其他部分不变，只返回修复后的这段代码，不要包含 <svg> 根标签，不要 markdown 包裹。';
+  aiInput.value = prompt;
+  aiInput.dispatchEvent(new Event('input'));
+  sendAIMessage(true);
+}
+
+function computeDiffLines(oldCode, newCode) {
+  const oldLines = new Set(oldCode.split('\n').map(l => l.trim()).filter(Boolean));
+  const newLines = newCode.split('\n');
+  const changed = new Set();
+  newLines.forEach((line, i) => {
+    const t = line.trim();
+    if (t && !oldLines.has(t)) changed.add(i + 1);
+  });
+  return changed;
+}
+
+function markAIDiff(oldCode, newCode) {
+  const changed = computeDiffLines(oldCode, newCode);
+  const totalLines = newCode.split('\n').length;
+  if (changed.size === 0 || changed.size > totalLines * 0.5) {
+    aiDiffLines.clear();
+  } else {
+    aiDiffLines = changed;
+  }
+  lineNodes.forEach((node, i) => {
+    if (aiDiffLines.has(i + 1)) node.classList.add('is-diff-changed');
+    else node.classList.remove('is-diff-changed');
+  });
+  clearTimeout(aiDiffClearTimer);
+  aiDiffClearTimer = setTimeout(clearAIDiff, 2500);
+}
+
+function clearAIDiff() {
+  aiDiffLines.clear();
+  lineNodes.forEach(node => node.classList.remove('is-diff-changed'));
+}
+
 function showWarning(msg) {
   if (!errorEl.hidden) return;
   warningText.textContent = msg;
@@ -1492,11 +1582,16 @@ function renderEditor() {
     if (h.length > 1000 && h.indexOf('data:') >= 0) node.classList.add('b64-heavy');
     else node.classList.remove('b64-heavy');
   };
+  const markDiff = (node, i) => {
+    if (aiDiffLines.has(i + 1)) node.classList.add('is-diff-changed');
+    else node.classList.remove('is-diff-changed');
+  };
   for (let i = 0; i < minLen; i++) {
     if (lastLineHtmls[i] !== lineHtmls[i]) {
       const h = lineHtmls[i] || '';
       lineNodes[i].innerHTML = h;
       markB64(lineNodes[i], h);
+      markDiff(lineNodes[i], i);
     }
   }
   for (let i = oldLen; i < newLen; i++) {
@@ -1505,6 +1600,7 @@ function renderEditor() {
     const h = lineHtmls[i] || '';
     sp.innerHTML = h;
     markB64(sp, h);
+    markDiff(sp, i);
     container.appendChild(sp);
     lineNodes.push(sp);
   }
@@ -6810,13 +6906,16 @@ async function runConversation(conf, useTools, images) {
     if (pendingWrite) break;
   }
 
-  if (pendingWrite) return { action: 'write', code: pendingWrite.code, explanation: pendingWrite.explanation };
+  if (pendingWrite) {
+    const conflictDropped = pendingAppend.length > 0 || !!pendingReplace;
+    return { action: 'write', code: pendingWrite.code, explanation: pendingWrite.explanation, conflictDropped };
+  }
   if (pendingAppend.length > 0) return { action: 'append', fragments: pendingAppend };
   if (pendingReplace) return { action: 'replace', code: pendingReplace };
   return { action: 'none' };
 }
 
-async function sendAIMessage() {
+async function sendAIMessage(autoApply) {
   if (aiSending) return;
   const prompt = aiInput.value.trim();
   if (!prompt) return;
@@ -6826,6 +6925,7 @@ async function sendAIMessage() {
 
   sessionSelectionStart = codeEl.selectionStart;
   sessionSelectionEnd = codeEl.selectionEnd;
+  sessionCodeSnapshot = codeEl.value;
 
   const canVision = !!conf.vision;
   const selectedImages = canVision
@@ -6865,23 +6965,78 @@ async function sendAIMessage() {
 
   try {
     if (result && result.action === 'write') {
-      parseSVG(result.code);
-      aiHistory.push({ role: 'assistant', content: result.explanation || '已生成代码' });
-      appendAIResult(result.code, result.explanation);
+      const oldCode = codeEl.value;
+      let ok = false;
+      try { parseSVG(result.code); ok = true; } catch (_) {}
+      if (!ok) {
+        aiHistory.push({ role: 'assistant', content: 'AI 返回内容无效，未应用' });
+        appendAIMsg('error', 'AI 生成内容无效（解析失败），未应用，请换个描述重试');
+      } else if (autoApply) {
+        applyAICode(result.code);
+        markAIDiff(oldCode, result.code);
+        aiHistory.push({ role: 'assistant', content: result.explanation || '已生成代码' });
+        if (result.conflictDropped) {
+          appendAIMsg('ai', '✅ 已应用（AI 同时返回了全量重写和追加指令，已采用全量重写）');
+        } else {
+          appendAIMsg('ai', '✅ AI 已应用（Ctrl+Z 可撤销）');
+        }
+      } else {
+        aiHistory.push({ role: 'assistant', content: result.explanation || '已生成代码' });
+        appendAIResult(result.code, result.explanation);
+      }
     } else if (result && result.action === 'append') {
-      appendAICode(result.fragments.join('\n'));
-      aiHistory.push({ role: 'assistant', content: '已追加代码片段。' });
-      appendAIMsg('ai', '✅ 已追加代码片段到 </svg> 前。');
+      const oldCode = codeEl.value;
+      const idx = oldCode.lastIndexOf('</svg>');
+      if (idx < 0) {
+        appendAIMsg('error', '当前代码没有 </svg> 根标签，无法追加');
+      } else {
+        const fragment = result.fragments.join('\n');
+        const newCode = oldCode.slice(0, idx) + '\n  ' + fragment.trim() + '\n' + oldCode.slice(idx);
+        let ok = false;
+        try { parseSVG(newCode); ok = true; } catch (_) {}
+        if (!ok) {
+          aiHistory.push({ role: 'assistant', content: 'AI 返回内容无效，未应用' });
+          appendAIMsg('error', 'AI 追加内容无效（解析失败），未应用');
+        } else {
+          appendAICode(fragment);
+          markAIDiff(oldCode, newCode);
+          aiHistory.push({ role: 'assistant', content: '已追加代码片段。' });
+          appendAIMsg('ai', '✅ 已追加（Ctrl+Z 可撤销）');
+        }
+      }
     } else if (result && result.action === 'replace') {
-      replaceSelectionAI(result.code);
-      aiHistory.push({ role: 'assistant', content: '已替换选区代码。' });
-      appendAIMsg('ai', '✅ 已替换选区代码。');
+      const selectionChanged = codeEl.selectionStart !== sessionSelectionStart || codeEl.selectionEnd !== sessionSelectionEnd;
+      const codeChanged = codeEl.value !== sessionCodeSnapshot;
+      if (selectionChanged || codeChanged) {
+        aiHistory.push({ role: 'assistant', content: '代码或选区已变化，未替换' });
+        appendAIMsg('error', '代码或选区在等待期间已变化，为避免覆盖你的修改，本次 AI 修复未应用');
+      } else {
+        const oldCode = codeEl.value;
+        const newCode = oldCode.slice(0, sessionSelectionStart) + result.code + oldCode.slice(sessionSelectionEnd);
+        let ok = false;
+        try { parseSVG(newCode); ok = true; } catch (_) {}
+        if (!ok) {
+          aiHistory.push({ role: 'assistant', content: 'AI 返回内容无效，未应用' });
+          appendAIMsg('error', 'AI 修复内容无效（解析失败），未应用');
+        } else {
+          replaceSelectionAI(result.code);
+          markAIDiff(oldCode, newCode);
+          aiHistory.push({ role: 'assistant', content: '已替换选区代码。' });
+          appendAIMsg('ai', autoApply ? '✅ AI 已修复并应用（Ctrl+Z 可撤销）' : '✅ 已替换选区代码。');
+        }
+      }
     } else if (lastErr) {
       aiHistory.pop();
       appendAIMsg('error', '请求失败：' + (lastErr.message || '未知错误'));
     } else {
-      aiHistory.push({ role: 'assistant', content: '已完成' });
-      appendAIMsg('ai', 'AI 已完成处理。');
+      const lastAiText = (aiHistory.length > 0 && aiHistory[aiHistory.length - 1].role === 'assistant')
+        ? aiHistory[aiHistory.length - 1].content : '';
+      aiHistory.push({ role: 'assistant', content: lastAiText || 'AI 未生成代码' });
+      if (lastAiText) {
+        appendAIMsg('ai', lastAiText + '\n\n（AI 未生成代码，请换个描述重试）');
+      } else {
+        appendAIMsg('ai', 'AI 未生成代码，请换个描述重试');
+      }
     }
   } catch (err) {
     appendAIMsg('error', 'AI 生成内容处理失败：' + (err.message || '未知错误') + '\n请重试或换一种描述。');
