@@ -2004,6 +2004,11 @@ let lockedScrollTop = 0;
 codeEl.addEventListener('focus', () => {
   requestAnimationFrame(() => { codeEl.scrollTop = lockedScrollTop; syncScroll(); });
 });
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('scroll', () => {
+    if (window.visualViewport.offsetTop === 0 && Math.abs(window.scrollY) > 1) window.scrollTo(0, 0);
+  });
+}
 
 codeEl.addEventListener('input', () => {
   lockedScrollTop = codeEl.scrollTop;
