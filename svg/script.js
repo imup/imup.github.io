@@ -3428,24 +3428,6 @@ window.addEventListener('resize', () => {
   document.documentElement.style.setProperty('--ed-sbw', w + 'px');
 })();
 
-if (window.visualViewport) {
-  let vvRaf = 0;
-  const onVVResize = () => {
-    if (vvRaf) return;
-    vvRaf = requestAnimationFrame(() => {
-      vvRaf = 0;
-      const vv = window.visualViewport;
-      appEl.style.height = (vv.height < window.innerHeight - 100) ? (vv.height + 'px') : '';
-      invalidatePreviewRect();
-      if (currentSvg) {
-        if (isFitMode) fitToView();
-        else applyPreviewTransform();
-      }
-    });
-  };
-  window.visualViewport.addEventListener('resize', onVVResize);
-}
-
 /* ============================================================
  * 27. 初始化
  * ============================================================ */
