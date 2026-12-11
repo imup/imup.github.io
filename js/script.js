@@ -2340,7 +2340,6 @@ aiModalSave.addEventListener('click', () => {
     tools: !!aiModalTools.checked,
     vision: !!(aiModalVision && aiModalVision.checked)
   };
-  
   if (id === 'custom') conf.displayName = aiModalDisplayName.value.trim() || '自定义';
   aiConfig.configs[id] = conf;
   aiConfig.current = id;
