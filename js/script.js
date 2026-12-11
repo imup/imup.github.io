@@ -6823,18 +6823,27 @@ function getSystemPrompt(useTools) {
 5. 禁止 <script>、禁止 on* 事件属性（onclick 等）、禁止 <foreignObject>。
 6. 动画使用 SMIL（<animate>、<animateTransform>）或内联 <style> 中的 CSS animation，禁止 JS。
 7. 代码要有合理缩进与换行，方便用户后续编辑。
-8. 用色要协调，避免默认黑色填充一切。`;
+8. 用色要协调，避免默认黑色填充一切。
+
+上下文说明：
+- 用户消息会附带【当前编辑器代码】和【用户选中了以下代码】，请据此理解用户意图
+- 如果用户上传了图片：图片是"参考图"，用于理解风格/构图/颜色，优先遵循文字描述；仅当用户明确说"按图生成"时图片为主`;
+
   if (useTools) {
     return base + `
 
-9. 必须调用工具进行修改，不要直接回复代码文本。根据场景选择合适工具：
-   - write_svg：从零生成，或全量重写时使用。
-   - append_svg：用户明确要求"追加""再加一段""在末尾添加"时使用，code 只含图形元素片段。
-   - replace_selection：用户要求修改局部代码或修复错误时使用。`;
+工具选择规则（重要）：
+- 编辑器为空 → 任何生成需求都用 write_svg
+- 编辑器有内容，用户说"画一个XX""生成XX""重新画""清空""重画""重新开始" → 用 write_svg（完全替换现有内容）
+- 用户说"加一个""追加""再加一段""在现有基础上""在末尾添加" → 用 append_svg（code 只含图形元素片段）
+- 用户选中了代码，且说"改""把X改成Y""修复""调整" → 用 replace_selection（只替换选中部分）
+- 用户说"改一下"但未说明区域且编辑器有内容 → 可尝试 replace_selection 或 write_svg，但需保持原有意图
+- 必须调用工具，不要直接回复代码文本；禁止同时调用 write_svg 和 append_svg/replace_selection`;
   }
+
   return base + `
 
-9. 直接返回 SVG 源码，不要用 \`\`\`svg 代码块包裹，不要加解释文字。`;
+直接返回 SVG 源码，不要用 \`\`\`svg 代码块包裹，不要加解释文字。`;
 }
 
 async function callChatAPI(conf, messages, withTools) {
@@ -6858,9 +6867,32 @@ async function runConversation(conf, useTools, images) {
     apiMessages.push({ role: aiHistory[i].role, content: aiHistory[i].content });
   }
   const currentUser = aiHistory[aiHistory.length - 1];
-  let userContent = currentUser.content;
+
+  let rawCode = (codeEl.value || '').trim();
+  if (rawCode.length > 500000) {
+    rawCode = rawCode.slice(0, 500000) + '\n<!-- 代码过长，已截断 -->';
+  }
+  const stripBase64 = (s) => s.replace(/data:[^;]+;base64,[A-Za-z0-9+/=]{100,}/g, (m) => 'data:...;base64,[已省略 ' + m.length + ' 字符]');
+  const strippedCode = stripBase64(rawCode);
+
+  let enrichedText = '';
+  if (strippedCode) {
+    enrichedText += '【当前编辑器代码】\n```svg\n' + strippedCode + '\n```\n\n';
+    if (sessionSelectionStart != null && sessionSelectionEnd != null
+        && sessionSelectionStart < sessionSelectionEnd) {
+      const selected = stripBase64(codeEl.value.slice(sessionSelectionStart, sessionSelectionEnd));
+      if (selected.trim()) {
+        enrichedText += '【用户选中了以下代码】\n```svg\n' + selected + '\n```\n\n';
+      }
+    }
+  } else {
+    enrichedText += '【当前编辑器为空】\n\n';
+  }
+  enrichedText += '【用户需求】\n' + currentUser.content;
+
+  let userContent = enrichedText;
   if (images && images.length > 0) {
-    userContent = [{ type: 'text', text: currentUser.content }];
+    userContent = [{ type: 'text', text: enrichedText }];
     images.forEach(img => {
       userContent.push({ type: 'image_url', image_url: { url: img.base64 } });
     });
