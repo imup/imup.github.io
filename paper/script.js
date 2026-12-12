@@ -1,7 +1,6 @@
 (function () {
 'use strict';
 
-// ================= 核心配置（Paper.js 引擎） =================
 const PAPER_CDN = 'https://cdnjs.cloudflare.com/ajax/libs/paper.js/0.12.17/paper-full.min.js';
 
 const DRAFT_KEY = 'paper-editor.draft.v1';
@@ -192,7 +191,6 @@ let aiSending = false;
 let editingAIModelId = null;
 let modalTestAbort = null;
 
-// ================= 工具函数 =================
 function showToast(msg, isError) {
   toastEl.textContent = msg;
   toastEl.classList.add('is-show');
@@ -231,7 +229,6 @@ function escapeUserCode(code) {
   return String(code).replace(/<\/script/gi, '<\\/script');
 }
 
-// ================= Paper.js 代码模板 =================
 function buildTemplate() {
   return `// Paper.js 场景已自动初始化（无需写 paper.setup 或 createCanvas）
 // 可直接使用全局的 paper 对象
@@ -251,7 +248,6 @@ paper.view.onFrame = function(event) {
 `;
 }
 
-// ================= 图片与资源管理 =================
 function sanitizeImageName(originalName, existingNames) {
   const dotIdx = originalName.lastIndexOf('.');
   const rawExt = dotIdx >= 0 ? originalName.slice(dotIdx).toLowerCase() : '';
@@ -607,7 +603,6 @@ btnImportUrlAsset.addEventListener('click', () => {
   } catch (_) { showToast('URL 格式无效'); }
 });
 
-// ================= 运行时 HTML 构建（Paper.js 版） =================
 function buildRuntimeHTML(userCode, isExport = false) {
   let imagesMap = {};
   let assetsMap = {};
@@ -632,30 +627,10 @@ try {
 window.addEventListener('load', function() {
   var canvas = document.getElementById('myCanvas');
   paper.setup(canvas);
-
-  var resizeReq = null;
-  function resizeCanvas() {
-    if (paper && paper.view) {
-      var w = window.innerWidth;
-      var h = window.innerHeight;
-      if (w > 0 && h > 0) {
-        paper.view.viewSize = new paper.Size(w, h);
-      }
-    }
-  }
-
-  // 初始化
-  resizeCanvas();
-
-  // [FIX] 使用 ResizeObserver 实时监听容器大小变化（支持拖拽分栏）
-  if (window.ResizeObserver) {
-    new ResizeObserver(function() {
-      cancelAnimationFrame(resizeReq);
-      resizeReq = requestAnimationFrame(resizeCanvas);
-    }).observe(document.body);
-  } else {
-    window.addEventListener('resize', resizeCanvas);
-  }
+  paper.view.viewSize = new paper.Size(window.innerWidth, window.innerHeight);
+  window.addEventListener('resize', function() {
+    paper.view.viewSize = new paper.Size(window.innerWidth, window.innerHeight);
+  });
 });
 `;
 
@@ -1006,7 +981,6 @@ document.addEventListener('pointerdown', e => {
   if (anyOpen) blurActiveElement();
 });
 
-// ================= 分栏布局 =================
 function applySplit() {
   const EPS = 0.0001;
   const dragging = splitDragging;
@@ -1097,7 +1071,6 @@ function installDoubleTapGuard(el, opts) {
 }
 installDoubleTapGuard(splitterEl, { touch: true });
 
-// ================= 草稿存取 =================
 function saveDraft() { try { localStorage.setItem(DRAFT_KEY, JSON.stringify({ code: editor ? editor.getValue() : '' })); } catch (_) {} }
 function loadDraft() {
   try {
@@ -1109,7 +1082,6 @@ function loadDraft() {
   return null;
 }
 
-// ================= AI 配置 =================
 function loadAIConfig() {
   try {
     const raw = localStorage.getItem(AI_STORE_KEY);
@@ -1331,7 +1303,6 @@ aiModalTest.addEventListener('click', testAIConnection);
 aiModalEndpoint.addEventListener('input', updateTestBtnState);
 aiModalApiKey.addEventListener('input', updateTestBtnState);
 
-// ================= 错误弹窗逻辑 =================
 errorModalCancel.addEventListener('click', () => {
   errorModal.hidden = true;
   pendingError = null;
@@ -1362,7 +1333,6 @@ ${contextCode}
   sendAIMessage(prompt);
 });
 
-// ================= AI 消息渲染 =================
 function appendAIMsg(role, text) {
   const div = document.createElement('div');
   div.className = 'ai-msg ai-msg--' + role;
@@ -1408,7 +1378,6 @@ function clearAIEmptyHint() {
   if (empty) empty.remove();
 }
 
-// ================= AI 工具执行 =================
 function safeParseJSON(s) { try { return JSON.parse(s); } catch (_) { return {}; } }
 function extractCodeFromText(text) {
   if (!text) return '';
@@ -1475,7 +1444,6 @@ async function toolGetImageColors(args) {
   return { ok: true, data: result };
 }
 
-// ================= AI 系统提示词（Paper.js 版） =================
 function getSystemPrompt(useTools) {
   const base = `你是 Paper.js 专家。根据用户描述生成可直接运行的 Paper.js 代码。
 
@@ -1694,7 +1662,6 @@ async function sendAIMessage(customPrompt) {
   updateAIImageBar();
 }
 
-// ================= 事件绑定 =================
 btnAI.addEventListener('click', () => { if (aiPane.hidden) openAIPanel(); else closeAIPanel(); });
 btnAIModelPlus.addEventListener('pointerdown', (e) => { e.preventDefault(); });
 btnAIModelPlus.addEventListener('click', (e) => {
