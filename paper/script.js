@@ -632,10 +632,30 @@ try {
 window.addEventListener('load', function() {
   var canvas = document.getElementById('myCanvas');
   paper.setup(canvas);
-  paper.view.viewSize = new paper.Size(window.innerWidth, window.innerHeight);
-  window.addEventListener('resize', function() {
-    paper.view.viewSize = new paper.Size(window.innerWidth, window.innerHeight);
-  });
+
+  var resizeReq = null;
+  function resizeCanvas() {
+    if (paper && paper.view) {
+      var w = window.innerWidth;
+      var h = window.innerHeight;
+      if (w > 0 && h > 0) {
+        paper.view.viewSize = new paper.Size(w, h);
+      }
+    }
+  }
+
+  // 初始化
+  resizeCanvas();
+
+  // [FIX] 使用 ResizeObserver 实时监听容器大小变化（支持拖拽分栏）
+  if (window.ResizeObserver) {
+    new ResizeObserver(function() {
+      cancelAnimationFrame(resizeReq);
+      resizeReq = requestAnimationFrame(resizeCanvas);
+    }).observe(document.body);
+  } else {
+    window.addEventListener('resize', resizeCanvas);
+  }
 });
 `;
 
