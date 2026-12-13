@@ -5807,7 +5807,8 @@ function renderTreeRow(node, depth, container) {
   row.className = 'tree-row';
   row.style.paddingLeft = (6 + depth * 14) + 'px';
 
-  const isPrimary = selectedPath && samePathSimple(selectedPath, node.path);
+  const multiMode = treeSelectedPaths.length > 1;
+  const isPrimary = !multiMode && selectedPath && samePathSimple(selectedPath, node.path);
   const isMulti = isTreeSelected(node.path) && !isPrimary;
   if (isPrimary) row.classList.add('is-selected');
   else if (isMulti) row.classList.add('is-multi-selected');
