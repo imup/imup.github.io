@@ -1806,6 +1806,9 @@ body{
   border-radius:4px;
   transition:background .12s;
   user-select:none;
+  -webkit-user-select:none;
+  -webkit-touch-callout:none;
+  touch-action:manipulation;
 }
 .tree-row:hover{background:var(--bg-hover);}
 .tree-row.is-selected{
@@ -1828,6 +1831,8 @@ body{
   color:var(--text-muted);
   font-size:10px;
   user-select:none;
+  -webkit-user-select:none;
+  -webkit-touch-callout:none;
 }
 .tree-toggle--empty{opacity:0;}
 
@@ -1836,7 +1841,12 @@ body{
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 }
 .tree-tag{color:var(--accent);}
-.tree-id{color:var(--text-muted);font-size:10.5px;margin-left:2px;cursor:text;}
+.tree-id{
+  color:var(--text-muted);font-size:10.5px;margin-left:2px;cursor:text;
+  -webkit-user-select:text;
+  user-select:text;
+  -webkit-touch-callout:default;
+}
 .tree-id:hover{color:var(--accent);}
 .tree-cls{color:#8b5cf6;font-size:10.5px;margin-left:2px;}
 
@@ -1859,6 +1869,9 @@ body{
   border-radius:3px;
   cursor:pointer;
   transition:background .12s,color .12s,border-color .12s,transform .1s;
+  user-select:none;
+  -webkit-user-select:none;
+  -webkit-touch-callout:none;
 }
 .tree-btn:hover{background:var(--bg-active);color:var(--text-primary);}
 .tree-btn:active{transform:scale(.9);}
