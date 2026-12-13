@@ -240,6 +240,7 @@ let treeSelectedPaths = [];
 let treeContextMenuEl = null;
 let treeContextPath = null;
 const _treeCollapsed = new Set();
+let treeSuppressClick = false;
 
 const ANIM_ICON_PLAY = '<polygon points="7,5 19,12 7,19"/>';
 const ANIM_ICON_LOOP = '<path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>';
@@ -720,7 +721,6 @@ shadow.innerHTML = `
         repeating-linear-gradient(to bottom, #2563eb 0 5px, transparent 5px 9px) 100% 0 / 1.5px 100% no-repeat,
         rgba(37, 99, 235, 0.04);
     }
-    .tree-hover-outline { outline: 2px dashed #f59e0b !important; outline-offset: 2px; }
   </style>
   <div class="stage bg-checker">
     <div class="canvas"></div>
@@ -5899,13 +5899,40 @@ function renderTreeRow(node, depth, container) {
   row.appendChild(actions);
 
   row.addEventListener('click', (e) => {
+    if (treeSuppressClick) { treeSuppressClick = false; return; }
     if (e.target.closest('.tree-btn') || e.target.closest('.tree-toggle') || e.target.closest('.tree-id')) return;
     const additive = e.ctrlKey || e.metaKey || e.shiftKey;
     selectTreeNode(node.path, additive);
   });
 
-  row.addEventListener('mouseenter', () => treeHoverPreview(node.path, true));
-  row.addEventListener('mouseleave', () => treeHoverPreview(node.path, false));
+  const LONG_PRESS_MS = 500;
+  let lpTimer = 0, lpStartX = 0, lpStartY = 0, lpFired = false;
+  row.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (e.target.closest('.tree-btn') || e.target.closest('.tree-toggle') || e.target.closest('.tree-id')) return;
+    lpFired = false;
+    lpStartX = e.clientX;
+    lpStartY = e.clientY;
+    clearTimeout(lpTimer);
+    lpTimer = setTimeout(() => {
+      lpFired = true;
+      treeSuppressClick = true;
+      const wasSelected = isTreeSelected(node.path);
+      if (!wasSelected) {
+        selectTreeNode(node.path, true);
+        if (navigator.vibrate) { try { navigator.vibrate(30); } catch (_) {} }
+      }
+    }, LONG_PRESS_MS);
+  });
+  row.addEventListener('pointermove', (e) => {
+    if (!lpTimer) return;
+    if (Math.abs(e.clientX - lpStartX) > 10 || Math.abs(e.clientY - lpStartY) > 10) {
+      clearTimeout(lpTimer);
+      lpTimer = 0;
+    }
+  });
+  row.addEventListener('pointerup', () => { clearTimeout(lpTimer); lpTimer = 0; });
+  row.addEventListener('pointercancel', () => { clearTimeout(lpTimer); lpTimer = 0; });
 
   row.addEventListener('contextmenu', (e) => treeShowContextMenu(e, node.path));
 
@@ -5956,6 +5983,7 @@ function treeSelectAll() {
   walk(buildTreeData(currentSvg, []));
   treeSelectedPaths = all;
   rebuildTreePanel();
+  treeSuppressClick = false;
 }
 
 function treeInvertSelection() {
@@ -5969,11 +5997,13 @@ function treeInvertSelection() {
   walk(buildTreeData(currentSvg, []));
   treeSelectedPaths = all.filter(p => !isTreeSelected(p));
   rebuildTreePanel();
+  treeSuppressClick = false;
 }
 
 function treeClearSelection() {
   treeSelectedPaths = [];
   rebuildTreePanel();
+  treeSuppressClick = false;
 }
 
 function getBlockRange(path) {
@@ -6155,17 +6185,6 @@ function treeDeleteSelected() {
   if (selectionOverlayEl) selectionOverlayEl.innerHTML = '';
   setTimeout(() => { if (treeMode) rebuildTreePanel(); }, 120);
   showToast('已删除 ' + count + ' 个元素');
-}
-
-function treeHoverPreview(path, on) {
-  if (isMobileViewport()) return;
-  const svgRoot = canvasEl.firstElementChild;
-  if (!svgRoot) return;
-  svgRoot.querySelectorAll('.tree-hover-outline').forEach(el => el.classList.remove('tree-hover-outline'));
-  if (!on) return;
-  const el = resolvePath(svgRoot, path);
-  if (!el || el === svgRoot) return;
-  el.classList.add('tree-hover-outline');
 }
 
 function treeLocate(path) {
@@ -6399,15 +6418,15 @@ function enterTreeMode() {
 }
 
 function exitTreeMode() {
+  const lastPath = selectedPath;
   treeMode = false;
   treeSelectedPaths = [];
   if (attrPanelTreeBtn) attrPanelTreeBtn.classList.remove('is-active');
   updateTreeBtnLabel();
-  if (treeBackPath) {
-    const path = treeBackPath;
-    treeBackPath = null;
-    selectedPath = path;
-    const el = canvasEl.firstElementChild ? resolvePath(canvasEl.firstElementChild, path) : null;
+  treeBackPath = null;
+  if (lastPath) {
+    selectedPath = lastPath;
+    const el = canvasEl.firstElementChild ? resolvePath(canvasEl.firstElementChild, lastPath) : null;
     if (el && el !== canvasEl.firstElementChild) {
       _selectedElementTag = el.localName;
       _selectedElementId = el.getAttribute('id') || null;
