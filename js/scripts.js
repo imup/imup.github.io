@@ -4990,6 +4990,7 @@ function getElementPath(el) {
 }
 
 function resolvePath(root, path) {
+  if (!root || !Array.isArray(path)) return null;
   let cur = root;
   for (const idx of path) {
     if (!cur || !cur.children || idx >= cur.children.length) return null;
@@ -5991,9 +5992,9 @@ function swapTreeBlocks(pathA, pathB) {
   return true;
 }
 
-function afterTreeMove(newPaths) {
-  treeSelectedPaths = Array.isArray(newPaths) ? newPaths : [newPaths];
-  if (treeSelectedPaths.length > 0) selectedPath = treeSelectedPaths[0];
+function afterTreeMove(newPath) {
+  treeSelectedPaths = [newPath];
+  selectedPath = newPath;
   invalidateLineOffsets();
   renderPreview();
   saveDraftDebounced();
