@@ -5059,6 +5059,7 @@ function selectElement(el) {
     treeSelectedPaths = [];
     treeBackPath = null;
     if (attrPanelTreeBtn) attrPanelTreeBtn.classList.remove('is-active');
+    updateTreeBtnLabel();
   }
   openAttrPanel();
   applySelectionOutline(el);
@@ -5073,6 +5074,7 @@ function clearSelection() {
   treeSelectedPaths = [];
   treeBackPath = null;
   if (attrPanelTreeBtn) attrPanelTreeBtn.classList.remove('is-active');
+  updateTreeBtnLabel();
   if (selectionOverlayEl) selectionOverlayEl.innerHTML = '';
   closeAttrPanel();
 }
@@ -5732,6 +5734,7 @@ function closeAttrPanel() {
   treeSelectedPaths = [];
   treeBackPath = null;
   if (attrPanelTreeBtn) attrPanelTreeBtn.classList.remove('is-active');
+  updateTreeBtnLabel();
   treeHideContextMenu();
   if (!attrPanelOpen) return;
   attrPanelOpen = false;
@@ -5882,13 +5885,16 @@ function renderTreeRow(node, depth, container) {
   eyeBtn.addEventListener('click', (e) => { e.stopPropagation(); treeToggleHide(node.path); });
   actions.appendChild(eyeBtn);
 
-  const delBtn = document.createElement('button');
-  delBtn.type = 'button';
-  delBtn.className = 'tree-btn tree-btn--danger';
-  delBtn.textContent = '×';
-  delBtn.title = '删除';
-  delBtn.addEventListener('click', (e) => { e.stopPropagation(); treeDelete(node.path); });
-  actions.appendChild(delBtn);
+  const moreBtn = document.createElement('button');
+  moreBtn.type = 'button';
+  moreBtn.className = 'tree-btn';
+  moreBtn.textContent = '⋯';
+  moreBtn.title = '更多';
+  moreBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    treeShowMoreMenu(moreBtn, node.path);
+  });
+  actions.appendChild(moreBtn);
 
   row.appendChild(actions);
 
@@ -6240,9 +6246,7 @@ function treeRenameId(path) {
   showToast('id 已更新');
 }
 
-function treeShowContextMenu(e, path) {
-  e.preventDefault();
-  e.stopPropagation();
+function openTreeMenuAt(clientX, clientY, path) {
   treeHideContextMenu();
   treeContextPath = path;
 
@@ -6257,7 +6261,9 @@ function treeShowContextMenu(e, path) {
     { label: '重命名 id', action: () => treeRenameId(path) },
     { sep: true },
     { label: '置顶', action: () => treeMoveTop(path) },
-    { label: '置底', action: () => treeMoveBottom(path) }
+    { label: '置底', action: () => treeMoveBottom(path) },
+    { sep: true },
+    { label: '删除', danger: true, action: () => treeDelete(path) }
   ];
 
   items.forEach(it => {
@@ -6269,7 +6275,7 @@ function treeShowContextMenu(e, path) {
     }
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'tree-context-menu__item';
+    btn.className = 'tree-context-menu__item' + (it.danger ? ' tree-context-menu__item--danger' : '');
     btn.textContent = it.label;
     btn.addEventListener('click', () => {
       treeHideContextMenu();
@@ -6282,10 +6288,12 @@ function treeShowContextMenu(e, path) {
   menu.style.top = '0px';
   document.body.appendChild(menu);
   const rect = menu.getBoundingClientRect();
-  let left = e.clientX;
-  let top = e.clientY;
+  let left = clientX;
+  let top = clientY;
   if (left + rect.width > window.innerWidth - 8) left = window.innerWidth - rect.width - 8;
   if (top + rect.height > window.innerHeight - 8) top = window.innerHeight - rect.height - 8;
+  if (left < 8) left = 8;
+  if (top < 8) top = 8;
   menu.style.left = left + 'px';
   menu.style.top = top + 'px';
 
@@ -6298,6 +6306,17 @@ function treeShowContextMenu(e, path) {
     }
   };
   setTimeout(() => document.addEventListener('mousedown', outside, true), 0);
+}
+
+function treeShowContextMenu(e, path) {
+  e.preventDefault();
+  e.stopPropagation();
+  openTreeMenuAt(e.clientX, e.clientY, path);
+}
+
+function treeShowMoreMenu(anchorEl, path) {
+  const r = anchorEl.getBoundingClientRect();
+  openTreeMenuAt(r.left, r.bottom + 4, path);
 }
 
 function treeHideContextMenu() {
@@ -6358,6 +6377,12 @@ function rebuildTreePanel() {
   attrPanel.dataset.readonly = '';
 }
 
+function updateTreeBtnLabel() {
+  if (!attrPanelTreeBtn) return;
+  attrPanelTreeBtn.textContent = treeMode ? '返回' : '图层';
+  attrPanelTreeBtn.title = treeMode ? '返回元素属性' : '图层树';
+}
+
 function enterTreeMode() {
   if (!currentSvg) { showToast('无内容'); return; }
   if (!treeMode) {
@@ -6368,6 +6393,7 @@ function enterTreeMode() {
     treeSelectedPaths = selectedPath ? [selectedPath] : [];
   }
   if (attrPanelTreeBtn) attrPanelTreeBtn.classList.add('is-active');
+  updateTreeBtnLabel();
   rebuildTreePanel();
   if (isMobileViewport()) setMobileView('attr');
 }
@@ -6376,6 +6402,7 @@ function exitTreeMode() {
   treeMode = false;
   treeSelectedPaths = [];
   if (attrPanelTreeBtn) attrPanelTreeBtn.classList.remove('is-active');
+  updateTreeBtnLabel();
   if (treeBackPath) {
     const path = treeBackPath;
     treeBackPath = null;
