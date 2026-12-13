@@ -1890,9 +1890,12 @@ body{
 .tree-context-menu__item:disabled{opacity:.45;cursor:not-allowed;}
 .tree-context-menu__item:disabled:hover{background:transparent;}
 .tree-context-menu__sep{height:1px;margin:4px 2px;background:var(--border);}
-
-/* 悬停高亮（预览区，shadow DOM 外的 class 通过 shadow 内的 style 生效） */
-/* 注意：实际生效需在 shadow DOM 内加 .tree-hover-outline 样式，见 script.js 内 shadow.innerHTML 改动 */
+.tree-context-menu__item--danger{
+  color:var(--danger);
+}
+.tree-context-menu__item--danger:hover{
+  background:var(--danger-bg);
+}
 
 /* 移动端 */
 @media (max-width: 480px){
