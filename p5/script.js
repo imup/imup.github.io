@@ -842,6 +842,51 @@ window.addEventListener('unhandledrejection', function (e) {
 <script>
 window.__USER_LINE_OFFSET__ = __LINE_OFFSET__;
 <\/script>
+<script>
+(function () {
+  var offset = window.__USER_LINE_OFFSET__ || 0;
+
+  function reportError(err) {
+    var stack = err && err.stack ? String(err.stack) : '';
+    var lines = stack.split('\\n');
+    var userLine = 0;
+    for (var i = 0; i < lines.length; i++) {
+      var m = lines[i].match(/srcdoc:(\\d+):/);
+      if (m) { userLine = parseInt(m[1], 10); break; }
+    }
+    var adjustedLine = userLine ? Math.max(1, userLine - offset) : 0;
+    parent.postMessage({
+      type: 'code-error',
+      message: (err && err.message) || '未知错误',
+      lineno: adjustedLine
+    }, '*');
+  }
+
+  function wrapEntry(name) {
+    var orig;
+    Object.defineProperty(window, name, {
+      configurable: true,
+      get: function () { return orig; },
+      set: function (fn) {
+        if (typeof fn !== 'function') { orig = fn; return; }
+        orig = function () {
+          try {
+            return fn.apply(this, arguments);
+          } catch (err) {
+            reportError(err);
+            throw err; // 仍抛给 p5.js，保证友好错误提示也能工作
+          }
+        };
+      }
+    });
+  }
+
+  // 覆盖用户代码最可能定义的三个入口
+  wrapEntry('setup');
+  wrapEntry('draw');
+  wrapEntry('preload');
+})();
+<\/script>
 `;
 
   const preambleLines = (preamble.match(/\n/g) || []).length;
