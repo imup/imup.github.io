@@ -233,7 +233,7 @@ let aiDiffLines = new Set();
 let aiDiffClearTimer = 0;
 const AI_REF_LIMIT = 5;
 let aiRefImages = [];
-/* ===== 图层树状态 ===== */
+
 let treeMode = false;
 let treeBackPath = null;
 let treeSelectedPaths = [];
@@ -4251,6 +4251,7 @@ function deleteElementAtPath(path) {
   }
   codeEl.value = codeEl.value.slice(0, start) + codeEl.value.slice(endOffset);
   invalidateLineOffsets();
+  renderEditor();
   renderPreview();
   saveDraftDebounced();
   recordSnapshot(true);
@@ -5754,7 +5755,6 @@ function closeAttrPanel() {
   }
 }
 
-/* 图层树 */
 function samePathSimple(a, b) {
   if (!a || !b || a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
@@ -6032,7 +6032,16 @@ function swapTreeBlocks(pathA, pathB) {
 function afterTreeMove(newPath) {
   treeSelectedPaths = [newPath];
   selectedPath = newPath;
+  try {
+    const newSvgRoot = parseSVG(codeEl.value);
+    const newEl = resolvePath(newSvgRoot, newPath);
+    if (newEl && newEl !== newSvgRoot) {
+      _selectedElementTag = newEl.localName;
+      _selectedElementId = newEl.getAttribute('id') || null;
+    }
+  } catch (_) {}
   invalidateLineOffsets();
+  renderEditor();
   renderPreview();
   saveDraftDebounced();
   recordSnapshot(true);
