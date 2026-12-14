@@ -364,7 +364,6 @@ function openImageDB() {
   });
   return dbPromise;
 }
-
 async function loadImagesFromDB() {
   try {
     const db = await openImageDB();
@@ -687,7 +686,7 @@ function buildRuntimeHTML(userCode, isExport = false) {
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>p5.js Sketch</title>
 <style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;touch-action:none;}canvas{display:block;touch-action:none;}</style>
-<script src="${P5_CDN}" crossorigin="anonymous"><\/script>
+<script src="${P5_CDN}"><\/script>
 </head>
 <body>
 <script>
@@ -711,7 +710,7 @@ ${escapeUserCode(exportCode)}
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>p5.js Sketch</title>
 <style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:transparent;touch-action:none;}canvas{display:block;touch-action:none;}</style>
-<script src="${P5_CDN}" crossorigin="anonymous" onerror="try{parent.postMessage({type:'p5-error',message:'p5.js 加载失败，请检查网络'},'*')}catch(_){}"><\/script>
+<script src="${P5_CDN}" onerror="try{parent.postMessage({type:'p5-error',message:'p5.js 加载失败，请检查网络'},'*')}catch(_){}"><\/script>
 </head>
 <body>
 <script>
@@ -841,51 +840,6 @@ window.addEventListener('unhandledrejection', function (e) {
 <\/script>
 <script>
 window.__USER_LINE_OFFSET__ = __LINE_OFFSET__;
-<\/script>
-<script>
-(function () {
-  var offset = window.__USER_LINE_OFFSET__ || 0;
-
-  function reportError(err) {
-    var stack = err && err.stack ? String(err.stack) : '';
-    var lines = stack.split('\\n');
-    var userLine = 0;
-    for (var i = 0; i < lines.length; i++) {
-      var m = lines[i].match(/srcdoc:(\\d+):/);
-      if (m) { userLine = parseInt(m[1], 10); break; }
-    }
-    var adjustedLine = userLine ? Math.max(1, userLine - offset) : 0;
-    parent.postMessage({
-      type: 'code-error',
-      message: (err && err.message) || '未知错误',
-      lineno: adjustedLine
-    }, '*');
-  }
-
-  function wrapEntry(name) {
-    var orig;
-    Object.defineProperty(window, name, {
-      configurable: true,
-      get: function () { return orig; },
-      set: function (fn) {
-        if (typeof fn !== 'function') { orig = fn; return; }
-        orig = function () {
-          try {
-            return fn.apply(this, arguments);
-          } catch (err) {
-            reportError(err);
-            throw err; // 仍抛给 p5.js，保证友好错误提示也能工作
-          }
-        };
-      }
-    });
-  }
-
-  // 覆盖用户代码最可能定义的三个入口
-  wrapEntry('setup');
-  wrapEntry('draw');
-  wrapEntry('preload');
-})();
 <\/script>
 `;
 
@@ -1156,7 +1110,6 @@ function handleRecordClick() {
   }
   postToIframe('record-start');
 }
-
 function closeAllMenus() {
   menuRight.hidden = true; menuLeft.hidden = true; previewMenu.hidden = true;
   if (menuAssets) menuAssets.hidden = true;
