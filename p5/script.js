@@ -99,7 +99,6 @@ let assetSeq = 0;
 let _imageJSONCache = { key: '', json: '{}' };
 let isManualRun = false;
 let pendingError = null;
-// [O1] 记录当前高亮的错误行（0-based），便于精准移除
 let highlightedErrorLine = null;
 
 const ICON_AI = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3L13.8 9.2L20 11L13.8 12.8L12 19L10.2 12.8L4 11L10.2 9.2L12 3Z" fill="currentColor"/></svg>`;
@@ -204,7 +203,6 @@ function showToast(msg, isError) {
 }
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 
-// [O2] Toast 点击立即关闭
 toastEl.addEventListener('click', () => {
   clearTimeout(toastTimer);
   toastEl.classList.remove('is-show');
@@ -232,14 +230,13 @@ function timestampFilename(prefix, ext) {
 function escapeRegExp(s) {
   return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
-// [B3] 补充转义 HTML 注释开头，防止旧浏览器解析边界异常
+
 function escapeUserCode(code) {
   return String(code)
     .replace(/<\/script/gi, '<\\/script')
     .replace(/<!--/g, '<\\!--');
 }
 
-// [O1] 错误行高亮管理
 function setErrorHighlight(line) {
   if (!editor) return;
   if (highlightedErrorLine !== null) {
@@ -367,7 +364,7 @@ function openImageDB() {
   });
   return dbPromise;
 }
-// [O9] 区分"空列表"与"加载失败"，失败返回 null
+
 async function loadImagesFromDB() {
   try {
     const db = await openImageDB();
@@ -572,7 +569,6 @@ imageInput.addEventListener('change', async (e) => {
   _imageJSONCache = { key: '', json: '{}' };
 });
 
-// [B5] 缓存 key 增加中段抽样，降低碰撞概率
 function getImageDataJSON() {
   const keyParts = [];
   uploadedImages.forEach(img => {
@@ -691,7 +687,7 @@ function buildRuntimeHTML(userCode, isExport = false) {
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>p5.js Sketch</title>
 <style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;touch-action:none;}canvas{display:block;touch-action:none;}</style>
-<script src="${P5_CDN}"><\/script>
+<script src="${P5_CDN}" crossorigin="anonymous"><\/script>
 </head>
 <body>
 <script>
@@ -708,7 +704,6 @@ ${escapeUserCode(exportCode)}
   importedAssets.forEach(asset => { assetsMap[asset.name] = asset.url; });
   const resJSON = JSON.stringify(assetsMap);
 
-  // [B1] 拆出 preamble，便于精确计算用户代码起始行偏移
   const preamble = `<!DOCTYPE html>
 <html>
 <head>
@@ -716,7 +711,7 @@ ${escapeUserCode(exportCode)}
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>p5.js Sketch</title>
 <style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:transparent;touch-action:none;}canvas{display:block;touch-action:none;}</style>
-<script src="${P5_CDN}" onerror="try{parent.postMessage({type:'p5-error',message:'p5.js 加载失败，请检查网络'},'*')}catch(_){}"><\/script>
+<script src="${P5_CDN}" crossorigin="anonymous" onerror="try{parent.postMessage({type:'p5-error',message:'p5.js 加载失败，请检查网络'},'*')}catch(_){}"><\/script>
 </head>
 <body>
 <script>
@@ -849,10 +844,6 @@ window.__USER_LINE_OFFSET__ = __LINE_OFFSET__;
 <\/script>
 `;
 
-  // [B1] 计算用户代码起始行偏移
-  // preamble 最后以 </script>\n 结尾；其换行数 = preambleLines
-  // 后续拼接 `<script>\n${safeCode}...`，用户代码第 1 行 = preambleLines + 2
-  // e.lineno 是 1-based，若要 adjusted = 1，offset 应为 preambleLines + 1
   const preambleLines = (preamble.match(/\n/g) || []).length;
   const lineOffset = preambleLines + 1;
   const finalPreamble = preamble.replace('__LINE_OFFSET__', String(lineOffset));
@@ -906,7 +897,6 @@ document.addEventListener('dblclick', function (e) { e.preventDefault(); }, { pa
 </html>`;
 }
 
-// [B2] 手动预览/运行时清空待修复状态与高亮
 function updatePreview(manual = false) {
   if (manual) {
     pendingError = null;
@@ -926,7 +916,6 @@ function runCode() {
   if (isRecording) { showToast('录制中，无法运行'); return; }
   clearTimeout(inputTimer);
   clearTimeout(renderTimer);
-  // [B2] 手动运行视为放弃上次错误
   pendingError = null;
   clearErrorHighlight();
   updatePreview(true);
@@ -1122,7 +1111,7 @@ function handleRecordClick() {
   }
   postToIframe('record-start');
 }
-// [B7] closeAllMenus 重置 aiModelPopup 的 visibility，避免残留
+
 function closeAllMenus() {
   menuRight.hidden = true; menuLeft.hidden = true; previewMenu.hidden = true;
   if (menuAssets) menuAssets.hidden = true;
@@ -1135,7 +1124,7 @@ function closeAllMenus() {
   btnPreviewMenu.setAttribute('aria-expanded', 'false');
   if (btnAssetsMenu) btnAssetsMenu.setAttribute('aria-expanded', 'false');
 }
-// [B6] openMenu 增加横向溢出约束（translateX）
+
 function openMenu(menu, btn) {
   closeAllMenus();
   menu.hidden = false;
@@ -1157,7 +1146,6 @@ function openMenu(menu, btn) {
       menu.style.overflowY = 'auto';
     }
   }
-  // 横向修正
   const menuRect = menu.getBoundingClientRect();
   let dx = 0;
   if (menuRect.right > window.innerWidth - 8) dx -= (menuRect.right - (window.innerWidth - 8));
@@ -1270,7 +1258,6 @@ function installDoubleTapGuard(el, opts) {
 }
 installDoubleTapGuard(splitterEl, { touch: true });
 
-// [O3] 草稿保存失败时提示配额问题
 function saveDraft() {
   try {
     localStorage.setItem(DRAFT_KEY, JSON.stringify({ code: editor ? editor.getValue() : '' }));
@@ -1482,7 +1469,6 @@ async function testAIConnection() {
   } finally {
     aiModalTest.disabled = false; aiModalTest.textContent = '测试连接'; modalTestAbort = null;
   }
-  // [fade] timeoutTimer 辅助：确保 clearTimeout 只在 timeoutId 存在时调用
   function timeoutTimer() { return timeoutId; }
 }
 
@@ -1516,7 +1502,6 @@ aiModalApiKey.addEventListener('input', updateTestBtnState);
 errorModalCancel.addEventListener('click', () => {
   errorModal.hidden = true;
   pendingError = null;
-  // [O1] 取消错误弹窗时也清除高亮
   clearErrorHighlight();
 });
 
@@ -1570,7 +1555,6 @@ function appendAIResult(code, explanation) {
   actions.className = 'ai-result__actions';
   const applyBtn = document.createElement('button');
   applyBtn.type = 'button'; applyBtn.className = 'ai-result__btn ai-result__btn--primary'; applyBtn.textContent = '应用到编辑器';
-  // [O8] 用 replaceRange 代替 setValue，保留 CodeMirror 撤销历史，用户可 Ctrl+Z 撤销
   applyBtn.addEventListener('click', () => {
     if (!editor) return;
     editor.operation(() => {
@@ -1779,7 +1763,6 @@ async function runConversation(conf, useTools, useVision) {
         }
         result = { ok: true, message: '追加成功' };
       } else if (fn.name === 'replace_selection') {
-        // [B4] 检查选区是否存在，无选区时拒绝而非插入
         if (!editor) {
           result = { ok: false, message: 'editor unavailable' };
         } else if (!editor.somethingSelected()) {
@@ -1864,7 +1847,6 @@ async function sendAIMessage(customPrompt) {
         );
       });
       saveDraft();
-      // [O1] 修复后清除错误高亮
       clearErrorHighlight();
       setTimeout(() => updatePreview(true), 100);
       appendAIMsg('ai', '✅ 代码已精准修复并重新运行。');
@@ -1875,7 +1857,6 @@ async function sendAIMessage(customPrompt) {
       const current = editor.getValue().trim();
       const isTemplate = current === buildTemplate().trim() || current === '';
       if (isTemplate) {
-        // [O8] 用 replaceRange 保留撤销历史
         editor.operation(() => {
           const lastLine = editor.lastLine();
           editor.replaceRange(
@@ -1964,7 +1945,6 @@ window.addEventListener('message', e => {
       };
       errorModalText.textContent = `第 ${pendingError.line} 行：${pendingError.message}`;
       errorModal.hidden = false;
-      // [O1] 高亮错误行 + 滚动到错误位置
       setErrorHighlight(pendingError.line);
     } else {
       console.warn('[自动预览错误]', d.message, d.lineno ? '行:' + d.lineno : '');
@@ -1992,7 +1972,6 @@ window.addEventListener('message', e => {
 });
 window.addEventListener('resize', () => { closeAllMenus(); });
 
-// [O9] initImages 区分加载失败与空列表
 async function initImages() {
   const saved = await loadImagesFromDB();
   if (saved === null) {
