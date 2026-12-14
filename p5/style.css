@@ -10,7 +10,6 @@
 }
 *,*::before,*::after { box-sizing: border-box; }
 
-/* [O7] 合并 html/body 的 touch-action，去重 */
 html, body { touch-action: pan-x pan-y; }
 html { height: 100%; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body {
@@ -23,7 +22,6 @@ body {
 
 .app { display: flex; flex-direction: column; width: 100%; height: 100vh; height: 100dvh; position: relative; }
 
-/* ================= 预览区 ================= */
 .preview-wrap {
   flex: 80 1 0; min-height: 80px;
   position: relative; overflow: hidden;
@@ -129,7 +127,6 @@ body {
 }
 .zoom-label:hover { background: var(--hover); color: var(--text); }
 
-/* ================= 工具栏 ================= */
 .splitter {
   flex: 0 0 34px;
   display: flex; align-items: center;
@@ -141,7 +138,7 @@ body {
   position: relative; z-index: 20;
   touch-action: none;
 }
-/* [O7] 删除 .splitter[hidden] 冗余规则：JS 从不给 splitter 加 hidden */
+
 .tool-group { flex: 0 0 auto; display: flex; align-items: center; gap: 2px; }
 .tool-group--left, .tool-group--right { position: relative; }
 .tool-center { flex: 1 1 auto; min-width: 60px; display: flex; align-items: center; justify-content: center; position: relative; }
@@ -183,7 +180,6 @@ body {
 .menu-btn { font-size: 18px; font-weight: 700; letter-spacing: 0; line-height: 1; padding: 0 4px; }
 .splitter-grip { flex: 1 1 auto; min-width: 20px; height: 100%; cursor: ns-resize; touch-action: none; position: relative; }
 
-/* ================= 下拉菜单 ================= */
 .menu {
   position: absolute; top: calc(100% + 6px); left: 0;
   min-width: 130px;
@@ -218,7 +214,6 @@ body {
 .menu__sep { height: 1px; background: var(--border); margin: 4px 2px; }
 .menu__item .wrap-check { color: #16a34a; font-weight: 700; margin-left: 2px; }
 
-/* 菜单内的加载动画 */
 .menu__item.is-loading { pointer-events: none; opacity: 0.7; }
 .menu__item.is-loading::after {
   content: '';
@@ -233,7 +228,6 @@ body {
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-/* ================= 资源与图片列表 ================= */
 .img-list, .asset-list {
   display: flex; flex-direction: column;
   gap: 1px;
@@ -252,7 +246,6 @@ body {
   font-weight: 600;
 }
 
-/* 图片条目 */
 .img-item {
   display: flex; align-items: center;
   gap: 6px;
@@ -310,7 +303,6 @@ body {
 }
 .img-item__del:hover, .asset-item__del:hover { background: #fee2e2; color: #dc2626; }
 
-/* 资源条目 */
 .asset-item {
   display: flex; align-items: center;
   gap: 6px;
@@ -338,7 +330,6 @@ body {
   font-size: 11.5px;
 }
 
-/* 录制按钮行 */
 .record-row { display: flex; align-items: center; gap: 4px; }
 .record-row .menu__item { flex: 1 1 auto; width: auto; min-width: 0; }
 .record-discard {
@@ -356,16 +347,11 @@ body {
 .menu__item.is-recording { color: #dc2626; }
 .menu__item.is-ready { color: var(--accent); font-weight: 600; }
 
-/* ================= 代码编辑器 ================= */
 .editor-wrap { flex: 20 1 0; min-height: 100px; position: relative; overflow: hidden; background: var(--ed-bg); }
-/* [O7] 删除 .editor-wrap[hidden] 冗余规则：JS 靠 flex:0 隐藏，不用 hidden */
 .CodeMirror { height: 100% !important; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; line-height: 1.55; touch-action: pan-x pan-y; }
 .CodeMirror-scroll, .CodeMirror-lines, .CodeMirror textarea { touch-action: pan-x pan-y; }
-
-/* [O1] 错误行高亮：JS 现在会 addLineClass 使用它 */
 .cm-error-line { background: rgba(220, 38, 38, 0.2); }
 
-/* ================= AI 面板（亮色） ================= */
 .ai-pane {
   position: absolute; inset: 0;
   display: flex; flex-direction: column;
@@ -398,7 +384,6 @@ body {
 .ai-msg--error { color: #dc2626; padding: 6px 10px; background: #fef2f2; border-radius: 6px; }
 .ai-msg--loading { color: var(--text-muted); font-style: italic; }
 
-/* 生成结果的代码块 */
 .ai-result {
   margin-top: 8px;
   background: #f8fafc;
@@ -414,7 +399,6 @@ body {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 11.5px; line-height: 1.5;
   color: var(--text);
-  /* [O4] 移动端长行改为自动换行，不再横向滚动 */
   white-space: pre-wrap;
   word-break: break-all;
   overscroll-behavior: contain;
@@ -444,7 +428,6 @@ body {
 }
 .ai-result__btn--primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 
-/* 图片提示条 */
 .ai-image-bar {
   flex: 0 0 auto;
   padding: 6px 12px;
@@ -470,7 +453,6 @@ body {
 .ai-image-bar__chip.is-over { background: #fef2f2; color: #dc2626; text-decoration: line-through; }
 .ai-image-bar__chip.is-disabled { background: #f1f5f9; color: var(--text-muted); text-decoration: line-through; }
 
-/* 底部输入区 */
 .ai-input-row {
   flex: 0 0 auto;
   padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
@@ -544,7 +526,6 @@ body {
 .ai-send:hover:not(:disabled) { background: var(--accent-hover); }
 .ai-send:disabled { opacity: .4; cursor: not-allowed; }
 
-/* 模型列表悬浮窗 */
 .ai-model-popup {
   position: fixed;
   left: 0; top: 0;
@@ -585,7 +566,6 @@ body {
 }
 .ai-model-edit:hover { background: var(--active); color: var(--text); }
 
-/* ================= 模型配置弹窗 ================= */
 .ai-modal {
   position: fixed; inset: 0;
   z-index: 1000;
@@ -686,7 +666,6 @@ body {
 .ai-modal__btn--danger:hover { background: #fef2f2; }
 .ai-modal__btn--danger[hidden] { display: none; }
 
-/* [O6] 全局 focus-visible，键盘可访问性 */
 .tool-btn:focus-visible,
 .zoom-btn:focus-visible,
 .zoom-label:focus-visible,
@@ -705,7 +684,6 @@ body {
   outline-offset: 1px;
 }
 
-/* ================= 其他 ================= */
 .toast {
   position: fixed; left: 50%;
   bottom: calc(24px + env(safe-area-inset-bottom, 0px));
@@ -730,7 +708,6 @@ body {
   .menu { min-width: 120px; }
   .CodeMirror { font-size: 14px; }
   .view-controls { left: 8px; bottom: 8px; gap: 4px; padding: 4px 6px; }
-  /* [O5] 原为 54px，反而比桌面更宽，改为 48px 保持一致 */
   .zoom-label { min-width: 48px; height: 26px; font-size: 11.5px; }
   .zoom-btn { min-width: 26px; height: 26px; font-size: 13px; }
   .bg-btn { width: 18px; height: 18px; }
