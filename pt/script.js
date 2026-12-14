@@ -100,6 +100,11 @@ let importedAssets = [];
 let assetSeq = 0;
 let currentEngine = 'p5';
 
+// [NEW] 错误 Toast 开关：只有点击"运行"才启用
+let errorToastEnabled = false;
+// [NEW] AI 当前模式：'generate' | 'fix-selection'
+let aiCurrentMode = 'generate';
+
 const ICON_AI = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3L13.8 9.2L20 11L13.8 12.8L12 19L10.2 12.8L4 11L10.2 9.2L12 3Z" fill="currentColor"/></svg>`;
 const ICON_CODE = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9.4 16.6L4.8 12l4.6-4.6L8 6l-6 6 6 6 1.4-1.4zm5.2 0l4.6-4.6-4.6-4.6L16 6l6 6-6 6-1.4-1.4z" fill="currentColor"/></svg>`;
 
@@ -131,7 +136,7 @@ const AI_TOOLS = [
     type: 'function',
     function: {
       name: 'append_code',
-      description: '在编辑器现有内容末尾追加代码。适用于：用户明确说“追加”“再加一段”“在末尾添加”时。',
+      description: '在编辑器现有内容末尾追加代码。适用于：用户明确说"追加""再加一段""在末尾添加"时。',
       parameters: {
         type: 'object',
         properties: {
@@ -199,7 +204,7 @@ function showToast(msg, isError) {
   clearTimeout(toastTimer);
   const dur = Math.max(2200, String(msg).length * 80);
   toastTimer = setTimeout(() => {
-    toastEl.classList.remove('is-show');
+    toastEl.classList.remove('is-show', 'is-error');
     isErrorToast = false;
   }, dur);
 }
@@ -232,47 +237,41 @@ function buildTemplate() {
   if (currentEngine === 'three') {
     return `// Three.js r138 经典模式模板
 const scene = new THREE.Scene();
-// 浅色背景，匹配编辑器画布
 scene.background = new THREE.Color(0xf1f5f9);
 
 const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
 camera.position.set(0, 0, 5);
 
-const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(window.devicePixelRatio);
 document.body.appendChild(renderer.domElement);
 
-// 相机控制器（允许鼠标/触摸拖拽旋转）
 const controls = new THREE.OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.05;
 
-// 必须有光源，否则模型纯黑
 const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
 scene.add(ambientLight);
 const dirLight = new THREE.DirectionalLight(0xffffff, 1);
 dirLight.position.set(5, 5, 5);
 scene.add(dirLight);
 
-// 默认几何体：一个旋转的方块
 const geometry = new THREE.BoxGeometry(1.5, 1.5, 1.5);
-const material = new THREE.MeshStandardMaterial({ 
-  color: 0x2563eb, 
-  roughness: 0.3, 
-  metalness: 0.2 
+const material = new THREE.MeshStandardMaterial({
+  color: 0x2563eb,
+  roughness: 0.3,
+  metalness: 0.2
 });
 const cube = new THREE.Mesh(geometry, material);
 scene.add(cube);
 
-// 窗口响应
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-// 动画循环
 function animate() {
   requestAnimationFrame(animate);
   cube.rotation.x += 0.01;
@@ -283,7 +282,7 @@ function animate() {
 animate();
 `;
   }
-  
+
   return `let img;
 
 function preload() {
@@ -872,6 +871,24 @@ function buildRuntimeHTML(userCode, isExport = false) {
     });
   }
 
+  const threePatch = currentEngine === 'three' ? `
+(function() {
+  if (!window.THREE || !THREE.WebGLRenderer || THREE.WebGLRenderer.__p5patched) return;
+  var Orig = THREE.WebGLRenderer;
+  function Patched(params) {
+    if (!params) params = {};
+    if (params.preserveDrawingBuffer === undefined) {
+      params = Object.assign({}, params, { preserveDrawingBuffer: true });
+    }
+    return new Orig(params);
+  }
+  Patched.prototype = Orig.prototype;
+  try { Object.setPrototypeOf(Patched, Orig); } catch(_) {}
+  Patched.__p5patched = true;
+  THREE.WebGLRenderer = Patched;
+})();
+` : '';
+
   const injectScript = `
 var _realParent = window.parent;
 try {
@@ -969,7 +986,8 @@ try {
       if (installHooks() || tries >= 100) clearInterval(timer);
     }, 10);
   }
-})();`;
+})();
+${threePatch}`;
 
   const previewExtras = isExport ? '' : `
 window.addEventListener('error', function (e) {
@@ -1054,7 +1072,9 @@ ${recordScript}
 </html>`;
 }
 
-function updatePreview() {
+// [MODIFIED] 增加 fromRun 参数，控制错误 Toast 开关
+function updatePreview(fromRun = false) {
+  errorToastEnabled = !!fromRun;
   const code = editor ? editor.getValue() : buildTemplate();
   previewEl.srcdoc = buildRuntimeHTML(code);
 }
@@ -1064,11 +1084,12 @@ function schedulePreview() {
   clearTimeout(renderTimer);
   renderTimer = setTimeout(updatePreview, 300);
 }
+// [MODIFIED] 点击运行时启用错误提示
 function runCode() {
   if (isRecording) { showToast('录制中，无法运行'); return; }
   clearTimeout(inputTimer);
   clearTimeout(renderTimer);
-  updatePreview();
+  updatePreview(true);
   blurEditor();
   btnRun.classList.remove('spinning');
   void btnRun.offsetWidth;
@@ -1807,7 +1828,10 @@ function appendAIMsg(role, text) {
   aiMessagesEl.scrollTop = aiMessagesEl.scrollHeight;
   return div;
 }
+
+// [MODIFIED] 根据 aiCurrentMode 决定按钮行为，避免局部修复时把整份代码覆盖掉
 function appendAIResult(code, explanation) {
+  const isFixMode = aiCurrentMode === 'fix-selection';
   const wrap = document.createElement('div');
   wrap.className = 'ai-msg ai-msg--ai';
   if (explanation) {
@@ -1824,19 +1848,58 @@ function appendAIResult(code, explanation) {
   box.appendChild(pre);
   const actions = document.createElement('div');
   actions.className = 'ai-result__actions';
-  const applyBtn = document.createElement('button');
-  applyBtn.type = 'button';
-  applyBtn.className = 'ai-result__btn ai-result__btn--primary';
-  applyBtn.textContent = '应用到编辑器';
-  applyBtn.addEventListener('click', () => {
-    if (!editor) return;
-    editor.setValue(code);
-    saveDraft();
-    closeAIPanel();
-    updatePreview();
-    showToast('已应用到编辑器');
-  });
-  actions.appendChild(applyBtn);
+
+  if (isFixMode) {
+    // 局部修复模式：主按钮"替换选中"，次按钮"全量替换"
+    const replaceSelBtn = document.createElement('button');
+    replaceSelBtn.type = 'button';
+    replaceSelBtn.className = 'ai-result__btn ai-result__btn--primary';
+    replaceSelBtn.textContent = '替换选中';
+    replaceSelBtn.addEventListener('click', () => {
+      if (!editor) return;
+      if (editor.somethingSelected()) {
+        editor.replaceSelection(code);
+      } else {
+        // 选区丢失，回退到全量替换
+        editor.setValue(code);
+      }
+      saveDraft();
+      closeAIPanel();
+      updatePreview(true);
+      showToast('已替换选中代码');
+    });
+    actions.appendChild(replaceSelBtn);
+
+    const replaceAllBtn = document.createElement('button');
+    replaceAllBtn.type = 'button';
+    replaceAllBtn.className = 'ai-result__btn';
+    replaceAllBtn.textContent = '全量替换';
+    replaceAllBtn.addEventListener('click', () => {
+      if (!editor) return;
+      editor.setValue(code);
+      saveDraft();
+      closeAIPanel();
+      updatePreview(true);
+      showToast('已替换全部代码');
+    });
+    actions.appendChild(replaceAllBtn);
+  } else {
+    // 常规生成模式：单一"应用到编辑器"
+    const applyBtn = document.createElement('button');
+    applyBtn.type = 'button';
+    applyBtn.className = 'ai-result__btn ai-result__btn--primary';
+    applyBtn.textContent = '应用到编辑器';
+    applyBtn.addEventListener('click', () => {
+      if (!editor) return;
+      editor.setValue(code);
+      saveDraft();
+      closeAIPanel();
+      updatePreview(true);
+      showToast('已应用到编辑器');
+    });
+    actions.appendChild(applyBtn);
+  }
+
   const copyBtn = document.createElement('button');
   copyBtn.type = 'button';
   copyBtn.className = 'ai-result__btn';
@@ -1855,6 +1918,7 @@ function appendAIResult(code, explanation) {
   aiMessagesEl.appendChild(wrap);
   aiMessagesEl.scrollTop = aiMessagesEl.scrollHeight;
 }
+
 function clearAIEmptyHint() {
   const empty = aiMessagesEl.querySelector('.ai-empty');
   if (empty) empty.remove();
@@ -1938,7 +2002,7 @@ async function toolGetImageColors(args) {
 
 function getSystemPrompt(useTools) {
   let base = '';
-  
+
   if (currentEngine === 'p5') {
     base = `你是 p5.js 专家。根据用户描述生成或修改 p5.js 代码。
 
@@ -2063,20 +2127,20 @@ async function runConversation(conf, useTools, useVision) {
     const data = await callChatAPI(conf, apiMessages, useTools);
     const msg = data.choices && data.choices[0] && data.choices[0].message;
     if (!msg) throw new Error('响应格式异常');
-    
+
     if (!msg.tool_calls || msg.tool_calls.length === 0) {
       const code = extractCodeFromText(msg.content || '');
       if (code) { finalCode = code; finalExplain = ''; }
       break;
     }
-    
+
     apiMessages.push({ role: 'assistant', content: msg.content || '', tool_calls: msg.tool_calls });
-    
+
     for (const tc of msg.tool_calls) {
       const fn = tc.function || {};
       const args = safeParseJSON(fn.arguments || '{}');
       let result;
-      
+
       if (fn.name === 'write_p5_code') {
         if (args.code) { finalCode = args.code; finalExplain = args.explanation || ''; }
         result = { ok: true, message: '代码已接收' };
@@ -2103,23 +2167,25 @@ async function runConversation(conf, useTools, useVision) {
       } else {
         result = { ok: false, message: 'unknown tool: ' + fn.name };
       }
-      
+
       apiMessages.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(result) });
     }
-    
+
     if (finalCode) break;
   }
   return { code: finalCode, explanation: finalExplain, codeUpdated };
 }
 
-async function sendAIMessage(customPrompt) {
+// [MODIFIED] 增加 mode 参数
+async function sendAIMessage(customPrompt, mode = 'generate') {
   if (aiSending) return;
+  aiCurrentMode = mode;
   const prompt = customPrompt || aiInput.value.trim();
   if (!prompt) return;
   const id = aiConfig.current;
   if (!id || !isAIConfigured(id)) { showToast('请先选择并配置模型'); return; }
   const conf = aiConfig.configs[id];
-  
+
   aiSending = true;
   updateSendState();
   if (!customPrompt) {
@@ -2133,7 +2199,7 @@ async function sendAIMessage(customPrompt) {
   while (aiHistory.length > 10) {
     aiHistory.shift();
   }
-  
+
   const selectedAll = uploadedImages.filter(i => i.selected);
   let useTools = !!conf.tools;
   let useVision = !!conf.vision && selectedAll.length > 0;
@@ -2141,7 +2207,7 @@ async function sendAIMessage(customPrompt) {
   let finalCode = null;
   let finalExplain = '';
   let codeUpdated = false;
-  
+
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const result = await runConversation(conf, useTools, useVision);
@@ -2172,26 +2238,30 @@ async function sendAIMessage(customPrompt) {
     }
   }
   loadingEl.remove();
-  
+
   if (finalCode) {
     aiHistory.push({ role: 'assistant', content: finalExplain || '已生成代码' });
     appendAIResult(finalCode, finalExplain);
-    const current = editor.getValue().trim();
-    const isTemplate = current === buildTemplate().trim() || current === '';
-    if (isTemplate) {
-      editor.setValue(finalCode);
-      saveDraft();
-      updatePreview();
+    // [MODIFIED] 只有常规生成模式下才自动写入模板状态，修复模式交给用户点按钮
+    if (aiCurrentMode === 'generate') {
+      const current = editor.getValue().trim();
+      const isTemplate = current === buildTemplate().trim() || current === '';
+      if (isTemplate) {
+        editor.setValue(finalCode);
+        saveDraft();
+        updatePreview(true);
+      }
     }
   } else if (codeUpdated) {
-    updatePreview();
+    // 工具已修改编辑器 → 刷新并启用错误提示（若仍有错会立刻再弹）
+    updatePreview(true);
     appendAIMsg('ai', '已完成局部修改。');
     aiHistory.push({ role: 'assistant', content: '已完成局部修改。' });
   } else {
     aiHistory.pop();
     appendAIMsg('error', '请求失败：' + (lastErr && lastErr.message || '未知错误'));
   }
-  
+
   aiSending = false;
   updateSendState();
   updateAIImageBar();
@@ -2231,10 +2301,10 @@ btnEngineToggle.addEventListener('click', () => {
   const nextEngine = currentEngine === 'p5' ? 'three' : 'p5';
   const nextLabel = nextEngine === 'p5' ? 'p5.js' : 'Three.js';
   if (!confirm(`切换引擎将重置当前代码为 ${nextLabel} 模板，是否继续？`)) return;
-  
+
   currentEngine = nextEngine;
   try { localStorage.setItem(ENGINE_KEY, currentEngine); } catch(_) {}
-  
+
   updateEngineMenuLabel();
   editor.setValue(buildTemplate());
   saveDraft();
@@ -2288,6 +2358,7 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
+// [MODIFIED] 点击错误 Toast → 选中报错行 → 以 fix-selection 模式发送
 toastEl.addEventListener('click', () => {
   if (isErrorToast && lastErrorMsg) {
     const match = lastErrorMsg.match(/（第 (\d+) 行）/);
@@ -2296,7 +2367,10 @@ toastEl.addEventListener('click', () => {
       editor.setSelection({ line: line, ch: 0 }, { line: line, ch: Infinity });
     }
     if (aiPane.hidden) openAIPanel();
-    sendAIMessage("我的代码运行报错了，错误信息：" + lastErrorMsg + "\n请帮我修复当前选中的报错代码，只返回替换后的代码片段。");
+    sendAIMessage(
+      "我的代码运行报错了，错误信息：" + lastErrorMsg + "\n请帮我修复当前选中的报错代码，只返回替换后的代码片段。",
+      'fix-selection'
+    );
     isErrorToast = false;
   }
 });
@@ -2314,11 +2388,18 @@ window.addEventListener('message', e => {
   if (d.type === 'code-error') {
     const loc = d.lineno ? '（第 ' + d.lineno + ' 行）' : '';
     lastErrorMsg = '错误：' + (d.message || '未知') + loc;
+    if (d.lineno && editor) {
+      const errLine = d.lineno - 1;
+      editor.addLineClass(errLine, 'background', 'cm-error-line');
+    }
+    // [MODIFIED] 自动预览时只做行高亮，不弹错
+    if (!errorToastEnabled) {
+      return;
+    }
     isErrorToast = true;
     showToast('代码错误：' + (d.message || '未知') + loc + '（点击让 AI 修复）', true);
     if (d.lineno && editor) {
       const errLine = d.lineno - 1;
-      editor.addLineClass(errLine, 'background', 'cm-error-line');
       setTimeout(() => {
         if (editor) editor.removeLineClass(errLine, 'background', 'cm-error-line');
       }, 5000);
@@ -2382,7 +2463,7 @@ function init() {
     if (savedEngine === 'p5' || savedEngine === 'three') currentEngine = savedEngine;
   } catch(_) {}
   updateEngineMenuLabel();
-  
+
   editor = CodeMirror.fromTextArea($('code'), {
     mode: 'javascript',
     theme: 'material-darker',
@@ -2411,6 +2492,12 @@ function init() {
   const savedCode = loadDraft();
   editor.setValue(savedCode != null ? savedCode : buildTemplate());
   editor.on('change', () => {
+    // [NEW] 用户编辑代码时立即清掉残留的错误提示
+    if (isErrorToast) {
+      toastEl.classList.remove('is-show', 'is-error');
+      isErrorToast = false;
+      lastErrorMsg = '';
+    }
     clearTimeout(inputTimer);
     inputTimer = setTimeout(() => {
       saveDraft();
