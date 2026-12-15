@@ -230,6 +230,7 @@ function timestampFilename(prefix, ext) {
 function escapeRegExp(s) {
   return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
+
 function escapeUserCode(code) {
   return String(code)
     .replace(/<\/script/gi, '<\\/script')
@@ -722,12 +723,7 @@ window.addEventListener('error', function (e) {
   } catch (_) {}
 }, true);
 window.addEventListener('unhandledrejection', function (e) {
-  try {
-    var reason = e.reason;
-    var msg = (reason && reason.message) ? reason.message : String(reason);
-    // [新方案] 不传 lineno，前端按"未知行号"处理，走全量修复
-    parent.postMessage({ type: 'code-error', message: msg }, '*');
-  } catch (_) {}
+  try { parent.postMessage({ type: 'code-error', message: 'Promise: ' + (e.reason && e.reason.message ? e.reason.message : String(e.reason)) }, '*'); } catch (_) {}
 });
 <\/script>
 <script>
@@ -1114,6 +1110,7 @@ function handleRecordClick() {
   }
   postToIframe('record-start');
 }
+
 function closeAllMenus() {
   menuRight.hidden = true; menuLeft.hidden = true; previewMenu.hidden = true;
   if (menuAssets) menuAssets.hidden = true;
@@ -1126,6 +1123,7 @@ function closeAllMenus() {
   btnPreviewMenu.setAttribute('aria-expanded', 'false');
   if (btnAssetsMenu) btnAssetsMenu.setAttribute('aria-expanded', 'false');
 }
+
 function openMenu(menu, btn) {
   closeAllMenus();
   menu.hidden = false;
@@ -1464,12 +1462,14 @@ async function testAIConnection() {
       showModalTestResult('err', msg);
     } else { showModalTestResult('ok', '✓ 连接正常'); }
   } catch (err) {
-    clearTimeout(timeoutId);
+    clearTimeout(timeoutTimer());
     if (err && err.name === 'AbortError') showModalTestResult('err', '连接超时（15 秒）');
     else showModalTestResult('err', '无法连接，请检查网络或 Endpoint 地址');
   } finally {
     aiModalTest.disabled = false; aiModalTest.textContent = '测试连接'; modalTestAbort = null;
   }
+
+  function timeoutTimer() { return timeoutId; }
 }
 
 aiModalCancel.addEventListener('click', closeAISettings);
@@ -1505,30 +1505,26 @@ errorModalCancel.addEventListener('click', () => {
   clearErrorHighlight();
 });
 
-// [新方案] 全量修复：把完整代码 + 错误信息发给 AI，要求返回完整的修复后代码
 errorModalFix.addEventListener('click', () => {
   errorModal.hidden = true;
   if (!pendingError) return;
+  
+  const startLine = Math.max(0, pendingError.line - 5);
+  const endLine = Math.min(editor.lineCount() - 1, pendingError.line + 5);
+  let contextCode = '';
+  for (let i = startLine; i <= endLine; i++) {
+    contextCode += editor.getLine(i) + '\n';
+  }
 
-  const fullCode = editor ? editor.getValue() : '';
-
-  const prompt = `我运行 p5.js 代码时报错了，请帮我修复。
-
-【错误信息】
-${pendingError.message}
-
-【当前完整代码】
+  const prompt = `我的代码在第 ${pendingError.line} 行报错了，错误信息是："${pendingError.message}"。
+这是报错行附近的代码片段（从第 ${startLine + 1} 行开始）：
 \`\`\`\`js
-${fullCode}
+${contextCode}
 \`\`\`\`
+请帮我修复这段代码，**只返回修复后的这段代码片段**，不要用 markdown 包裹，也不要返回其他解释。`;
 
-要求：
-1. 仔细检查代码，找出并修复导致该错误的所有问题（拼写错误、未定义变量、语法错误、API 误用等）。
-2. 返回**完整的修复后代码**，必须是能完整替换当前代码的完整代码，不是片段。
-3. 只返回修复后的代码，不要用 markdown 包裹，不要加任何解释文字。
-4. 保持原有功能与结构，只做必要修复。`;
-
-  pendingError.fullReplace = true;
+  pendingError.startLine = startLine;
+  pendingError.endLine = endLine;
 
   if (aiPane.hidden) openAIPanel();
   sendAIMessage(prompt);
@@ -1589,23 +1585,12 @@ function clearAIEmptyHint() {
 }
 
 function safeParseJSON(s) { try { return JSON.parse(s); } catch (_) { return {}; } }
-
-// [新方案] 抓最长代码块，避免 AI 在解释中贴片段被误抓
 function extractCodeFromText(text) {
   if (!text) return '';
-  const fences = [];
-  const re = /```(?:js|javascript)?\s*([\s\S]*?)```/gi;
-  let m;
-  while ((m = re.exec(text)) !== null) {
-    fences.push(m[1]);
-  }
-  if (fences.length > 0) {
-    fences.sort((a, b) => b.length - a.length);
-    return fences[0].trim();
-  }
+  const fence = text.match(/```(?:js|javascript)?\s*([\s\S]*?)```/i);
+  if (fence) return fence[1].trim();
   return text.trim();
 }
-
 function getImageMetaByDataURL(dataURL) {
   return new Promise(resolve => {
     const im = new Image();
@@ -1853,20 +1838,18 @@ async function sendAIMessage(customPrompt) {
   loadingEl.remove();
 
   if (finalCode) {
-    if (pendingError && pendingError.fullReplace) {
-      // [新方案] 全量替换整个编辑器
+    if (pendingError && pendingError.startLine !== undefined) {
       editor.operation(() => {
-        const lastLine = editor.lastLine();
         editor.replaceRange(
           finalCode,
-          { line: 0, ch: 0 },
-          { line: lastLine, ch: editor.getLine(lastLine).length }
+          { line: pendingError.startLine, ch: 0 },
+          { line: pendingError.endLine, ch: editor.getLine(pendingError.endLine).length }
         );
       });
       saveDraft();
       clearErrorHighlight();
       setTimeout(() => updatePreview(true), 100);
-      appendAIMsg('ai', '✅ 代码已修复并重新运行。');
+      appendAIMsg('ai', '✅ 代码已精准修复并重新运行。');
       pendingError = null;
     } else {
       aiHistory.push({ role: 'assistant', content: finalExplain || '已生成代码' });
@@ -1957,17 +1940,12 @@ window.addEventListener('message', e => {
   if (d.type === 'code-error') {
     if (isManualRun) {
       pendingError = {
-        line: d.lineno || 0,        // [新方案] 未知行号用 0 表示
+        line: d.lineno || 1,
         message: d.message || '未知错误'
       };
-      // [新方案] 有条件地显示行号：只有明确的同步错误（lineno > 0）才显示行号
-      if (pendingError.line && pendingError.line > 0) {
-        errorModalText.textContent = `第 ${pendingError.line} 行：${pendingError.message}`;
-        setErrorHighlight(pendingError.line);
-      } else {
-        errorModalText.textContent = pendingError.message;
-      }
+      errorModalText.textContent = `第 ${pendingError.line} 行：${pendingError.message}`;
       errorModal.hidden = false;
+      setErrorHighlight(pendingError.line);
     } else {
       console.warn('[自动预览错误]', d.message, d.lineno ? '行:' + d.lineno : '');
     }
