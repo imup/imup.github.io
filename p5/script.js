@@ -723,7 +723,21 @@ window.addEventListener('error', function (e) {
   } catch (_) {}
 }, true);
 window.addEventListener('unhandledrejection', function (e) {
-  try { parent.postMessage({ type: 'code-error', message: 'Promise: ' + (e.reason && e.reason.message ? e.reason.message : String(e.reason)) }, '*'); } catch (_) {}
+  try {
+    var reason = e.reason;
+    var msg = reason && reason.message ? reason.message : String(reason);
+    var line = 1;
+    // 从 stack 中解析 srcdoc 内行号（Chrome/Safari: about:srcdoc:行:列；Firefox: srcdoc:行:列）
+    if (reason && reason.stack) {
+      var m = String(reason.stack).match(/(?:about:)?srcdoc:(\d+)(?::\d+)?/i);
+      if (m) {
+        var rawLine = parseInt(m[1], 10);
+        var offset = window.__USER_LINE_OFFSET__ || 0;
+        line = Math.max(1, rawLine - offset);
+      }
+    }
+    parent.postMessage({ type: 'code-error', message: 'Promise: ' + msg, lineno: line }, '*');
+  } catch (_) {}
 });
 <\/script>
 <script>
