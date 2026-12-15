@@ -727,14 +727,12 @@ window.addEventListener('unhandledrejection', function (e) {
     var reason = e.reason;
     var msg = reason && reason.message ? reason.message : String(reason);
     var line = 1;
-    // 从 stack 中解析 srcdoc 内行号（Chrome/Safari: about:srcdoc:行:列；Firefox: srcdoc:行:列）
-    if (reason && reason.stack) {
+    // 优先用 err.line（Safari 部分版本）
+    if (reason && typeof reason.line === 'number' && reason.line > 0) {
+      line = Math.max(1, reason.line - (window.__USER_LINE_OFFSET__ || 0));
+    } else if (reason && reason.stack) {
       var m = String(reason.stack).match(/(?:about:)?srcdoc:(\d+)(?::\d+)?/i);
-      if (m) {
-        var rawLine = parseInt(m[1], 10);
-        var offset = window.__USER_LINE_OFFSET__ || 0;
-        line = Math.max(1, rawLine - offset);
-      }
+      if (m) line = Math.max(1, parseInt(m[1], 10) - (window.__USER_LINE_OFFSET__ || 0));
     }
     parent.postMessage({ type: 'code-error', message: 'Promise: ' + msg, lineno: line }, '*');
   } catch (_) {}
@@ -854,6 +852,60 @@ window.addEventListener('unhandledrejection', function (e) {
 <\/script>
 <script>
 window.__USER_LINE_OFFSET__ = __LINE_OFFSET__;
+<\/script>
+<script>
+(function () {
+  var _lastMsg = '', _lastLine = 0, _lastTime = 0;
+
+  function parseLine(err) {
+    try {
+      if (err && typeof err.line === 'number' && err.line > 0) {
+        return Math.max(1, err.line - (window.__USER_LINE_OFFSET__ || 0));
+      }
+      if (err && err.stack) {
+        var m = String(err.stack).match(/(?:about:)?srcdoc:(\d+)(?::\d+)?/i);
+        if (m) {
+          return Math.max(1, parseInt(m[1], 10) - (window.__USER_LINE_OFFSET__ || 0));
+        }
+      }
+    } catch (_) {}
+    return 1;
+  }
+
+  function report(err) {
+    var msg = (err && err.message) || String(err);
+    var line = parseLine(err);
+    var now = Date.now();
+    if (msg === _lastMsg && line === _lastLine && now - _lastTime < 100) return;
+    _lastMsg = msg; _lastLine = line; _lastTime = now;
+    try { parent.postMessage({ type: 'code-error', message: msg, lineno: line }, '*'); } catch (_) {}
+  }
+
+  function hook() {
+    var proto = window.p5 && window.p5.prototype;
+    if (!proto) return false;
+    var hooked = false;
+    ['_setup', '_draw'].forEach(function (name) {
+      if (typeof proto[name] !== 'function' || proto[name].__uHook) return;
+      var orig = proto[name];
+      proto[name] = async function () {
+        try { return await orig.apply(this, arguments); }
+        catch (err) { report(err); return; }
+      };
+      proto[name].__uHook = true;
+      hooked = true;
+    });
+    return hooked;
+  }
+
+  if (!hook()) {
+    var tries = 0;
+    var timer = setInterval(function () {
+      tries++;
+      if (hook() || tries >= 200) clearInterval(timer);
+    }, 10);
+  }
+})();
 <\/script>
 `;
 
