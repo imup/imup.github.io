@@ -10,18 +10,19 @@
 }
 *,*::before,*::after { box-sizing: border-box; }
 
-html, body { touch-action: pan-x pan-y; }
-html { height: 100%; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+html { height: 100%; touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body {
   margin: 0; height: 100%;
   font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
   background: var(--bg); color: var(--text);
   font-size: 13px; overflow: hidden;
   -webkit-font-smoothing: antialiased;
+  touch-action: pan-x pan-y;
 }
 
 .app { display: flex; flex-direction: column; width: 100%; height: 100vh; height: 100dvh; position: relative; }
 
+/* ================= 预览区 ================= */
 .preview-wrap {
   flex: 80 1 0; min-height: 80px;
   position: relative; overflow: hidden;
@@ -127,6 +128,7 @@ body {
 }
 .zoom-label:hover { background: var(--hover); color: var(--text); }
 
+/* ================= 工具栏 ================= */
 .splitter {
   flex: 0 0 34px;
   display: flex; align-items: center;
@@ -138,7 +140,7 @@ body {
   position: relative; z-index: 20;
   touch-action: none;
 }
-
+.splitter[hidden] { display: none; }
 .tool-group { flex: 0 0 auto; display: flex; align-items: center; gap: 2px; }
 .tool-group--left, .tool-group--right { position: relative; }
 .tool-center { flex: 1 1 auto; min-width: 60px; display: flex; align-items: center; justify-content: center; position: relative; }
@@ -180,6 +182,7 @@ body {
 .menu-btn { font-size: 18px; font-weight: 700; letter-spacing: 0; line-height: 1; padding: 0 4px; }
 .splitter-grip { flex: 1 1 auto; min-width: 20px; height: 100%; cursor: ns-resize; touch-action: none; position: relative; }
 
+/* ================= 下拉菜单 ================= */
 .menu {
   position: absolute; top: calc(100% + 6px); left: 0;
   min-width: 130px;
@@ -228,6 +231,7 @@ body {
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 
+/* ================= 资源与图片列表 ================= */
 .img-list, .asset-list {
   display: flex; flex-direction: column;
   gap: 1px;
@@ -347,11 +351,14 @@ body {
 .menu__item.is-recording { color: #dc2626; }
 .menu__item.is-ready { color: var(--accent); font-weight: 600; }
 
+/* ================= 代码编辑器 ================= */
 .editor-wrap { flex: 20 1 0; min-height: 100px; position: relative; overflow: hidden; background: var(--ed-bg); }
+.editor-wrap[hidden] { display: none !important; }
 .CodeMirror { height: 100% !important; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; line-height: 1.55; touch-action: pan-x pan-y; }
 .CodeMirror-scroll, .CodeMirror-lines, .CodeMirror textarea { touch-action: pan-x pan-y; }
 .cm-error-line { background: rgba(220, 38, 38, 0.2); }
 
+/* ================= AI 面板 ================= */
 .ai-pane {
   position: absolute; inset: 0;
   display: flex; flex-direction: column;
@@ -399,9 +406,7 @@ body {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 11.5px; line-height: 1.5;
   color: var(--text);
-  white-space: pre-wrap;
-  word-break: break-all;
-  overscroll-behavior: contain;
+  white-space: pre;
   background: transparent;
 }
 .ai-result__actions {
@@ -469,20 +474,11 @@ body {
   border-radius: 20px;
   min-height: 40px;
 }
-
-.ai-plus-wrap { 
-  position: relative; 
-  flex: 0 0 auto; 
-  margin-bottom: 2px;
-  display: flex;
-  align-items: center;
-}
+.ai-plus-wrap { position: relative; flex: 0 0 auto; margin-bottom: 2px; }
 .ai-plus {
-  flex: 0 0 auto;
-  box-sizing: border-box;
   width: 32px; height: 32px;
-  display: flex; justify-content: center; align-items: center;
-  padding: 0;
+  display: grid; place-items: center;
+  font-family: inherit; font-size: 20px; font-weight: 500; line-height: 1;
   color: var(--text-dim);
   background: transparent;
   border: 0;
@@ -491,7 +487,6 @@ body {
   transition: background .14s, color .14s;
   outline: none; -webkit-tap-highlight-color: transparent;
 }
-.ai-plus svg { display: block; }
 .ai-plus:hover { background: var(--active); color: var(--text); }
 
 .ai-input {
@@ -566,6 +561,7 @@ body {
 }
 .ai-model-edit:hover { background: var(--active); color: var(--text); }
 
+/* ================= 模型配置弹窗 ================= */
 .ai-modal {
   position: fixed; inset: 0;
   z-index: 1000;
@@ -666,24 +662,7 @@ body {
 .ai-modal__btn--danger:hover { background: #fef2f2; }
 .ai-modal__btn--danger[hidden] { display: none; }
 
-.tool-btn:focus-visible,
-.zoom-btn:focus-visible,
-.zoom-label:focus-visible,
-.preview-menu-btn:focus-visible,
-.menu__item:focus-visible,
-.ai-result__btn:focus-visible,
-.ai-plus:focus-visible,
-.ai-send:focus-visible,
-.ai-modal__btn:focus-visible,
-.bg-btn:focus-visible,
-.img-item__del:focus-visible,
-.asset-item__del:focus-visible,
-.record-discard:focus-visible,
-.ai-model-edit:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-
+/* ================= 其他 ================= */
 .toast {
   position: fixed; left: 50%;
   bottom: calc(24px + env(safe-area-inset-bottom, 0px));
@@ -700,7 +679,6 @@ body {
 .toast.is-show { opacity: 1; transform: translate(-50%, 0); }
 .toast.is-error { background: rgba(220,38,38,.94); }
 
-
 @media (max-width: 720px) {
   .splitter { flex-basis: 32px; padding: 0 4px; }
   .tool-btn { min-width: 26px; height: 22px; font-size: 11.5px; padding: 0 6px; }
@@ -708,7 +686,7 @@ body {
   .menu { min-width: 120px; }
   .CodeMirror { font-size: 14px; }
   .view-controls { left: 8px; bottom: 8px; gap: 4px; padding: 4px 6px; }
-  .zoom-label { min-width: 48px; height: 26px; font-size: 11.5px; }
+  .zoom-label { min-width: 54px; height: 26px; font-size: 11.5px; }
   .zoom-btn { min-width: 26px; height: 26px; font-size: 13px; }
   .bg-btn { width: 18px; height: 18px; }
   .preview-menu-wrap { top: 8px; right: 8px; }
