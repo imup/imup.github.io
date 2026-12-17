@@ -470,9 +470,9 @@ body {
   min-height: 40px;
 }
 
-.ai-plus-wrap { 
-  position: relative; 
-  flex: 0 0 auto; 
+.ai-plus-wrap {
+  position: relative;
+  flex: 0 0 auto;
   margin-bottom: 2px;
   display: flex;
   align-items: center;
