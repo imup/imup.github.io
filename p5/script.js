@@ -15,6 +15,7 @@ const IMG_DB_NAME = 'p5-editor-images';
 const IMG_DB_STORE = 'images';
 const IMG_DB_VERSION = 1;
 const IMG_ATTACH_LIMIT = 5;
+const AI_REQUEST_TIMEOUT_MS = 60000;
 
 const $ = id => document.getElementById(id);
 const appEl = $('app');
@@ -1456,23 +1457,23 @@ errorModalFix.addEventListener('click', () => {
   errorModal.hidden = true;
   if (!state.pendingError || !state.editor) return;
   const fullCode = state.editor.getValue();
-  const startLine = Math.max(0, state.pendingError.line - 8);
-  const endLine = Math.min(state.editor.lineCount() - 1, state.pendingError.line + 8);
-  let contextCode = '';
-  for (let i = startLine; i <= endLine; i++) {
-    contextCode += (i + 1) + ': ' + state.editor.getLine(i) + '\n';
-  }
+  const rawMsg = state.pendingError.message || '';
+  const isBlocked = !rawMsg || rawMsg === 'Script error.' || rawMsg.indexOf('Script error') >= 0;
 
-  // 传递完整代码与报错附近行号上下文，避免因行数变化导致局部替换错位
-  const prompt = `我的 p5.js 代码在运行时报错（预览上报行号参考第 ${state.pendingError.line} 行），错误信息是："${state.pendingError.message}"。
-报错附近代码（第 ${startLine + 1}～${endLine + 1} 行）：
-\`\`\`js
-${contextCode}
-\`\`\`
+  const errLine = isBlocked
+    ? `错误信息："${rawMsg || '未捕获到具体错误'}"（浏览器安全策略屏蔽了详细信息，无法得知出错位置）`
+    : `错误信息："${rawMsg}"`;
+
+  const hint = isBlocked
+    ? '\n\n请通读完整代码自行定位问题。常见原因：括号 {} 与 () 未配对、引号未闭合、函数体不完整、变量未定义、语法写错位置。\n'
+    : '';
+
+  const prompt = `我的 p5.js 代码在运行时报错，${errLine}。
+
 当前完整代码：
 \`\`\`js
 ${fullCode}
-\`\`\`
+\`\`\`${hint}
 请修复错误并返回**完整可运行的 p5.js 代码**，用 \`\`\`js 代码块包裹，不要省略已有结构。`;
 
   state.pendingError.replaceFull = true;
@@ -1645,16 +1646,32 @@ function buildImageManifest(useVision, attached) {
 async function callChatAPI(conf, messages, withTools) {
   const body = { model: conf.model, messages, temperature: 0.7 };
   if (withTools) { body.tools = AI_TOOLS; body.tool_choice = 'auto'; }
-  const res = await fetch(conf.endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + conf.apiKey },
-    body: JSON.stringify(body)
-  });
-  if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    throw new Error('HTTP ' + res.status + (errText ? '：' + errText.slice(0, 300) : ''));
+
+  const ctrl = new AbortController();
+  let timedOut = false;
+  const timeoutId = setTimeout(() => {
+    timedOut = true;
+    try { ctrl.abort(); } catch (_) {}
+  }, AI_REQUEST_TIMEOUT_MS);
+
+  try {
+    const res = await fetch(conf.endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + conf.apiKey },
+      body: JSON.stringify(body),
+      signal: ctrl.signal
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw new Error('HTTP ' + res.status + (errText ? '：' + errText.slice(0, 300) : ''));
+    }
+    return await res.json();
+  } catch (err) {
+    if (timedOut) throw new Error('请求超时（' + (AI_REQUEST_TIMEOUT_MS / 1000) + ' 秒）');
+    throw err;
+  } finally {
+    clearTimeout(timeoutId);
   }
-  return res.json();
 }
 
 async function runConversation(conf, useTools, useVision) {
@@ -1755,9 +1772,12 @@ async function sendAIMessage(customPrompt) {
       conf.vision = useVision || (conf.vision && selectedAll.length === 0 ? conf.vision : false);
       saveAIConfig();
       break;
-    } catch (err) {
+        } catch (err) {
       lastErr = err;
       const msg = String(err && err.message || '');
+      if (msg.indexOf('请求超时') >= 0) {
+        break;
+      }
       const low = msg.toLowerCase();
       if (useVision && (low.includes('image') || low.includes('vision') || low.includes('multimodal'))) {
         useVision = false; loadingEl.textContent = '模型不支持图片输入，改为纯文本重试…'; continue;
