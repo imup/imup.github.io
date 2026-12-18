@@ -1793,27 +1793,31 @@ async function sendAIMessage(customPrompt) {
   let useVision = !!conf.vision && selectedAll.length > 0;
   let lastErr = null, finalCode = null, finalExplain = '';
 
+  let visionUnsupported = false;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      const result = await runConversation(conf, useTools, useVision);
+      const result = await runConversation(conf, useTools, useVision, abortCtrl.signal);
       finalCode = result.code; finalExplain = result.explanation;
+      newMessages = result.newMessages || [];
       conf.tools = useTools;
-      conf.vision = useVision || (conf.vision && selectedAll.length === 0 ? conf.vision : false);
+      if (visionUnsupported) conf.vision = false;
       saveAIConfig();
       break;
-        } catch (err) {
+    } catch (err) {
       lastErr = err;
+      if (err && err.name === 'AbortError') break;
       const msg = String(err && err.message || '');
-      if (msg.indexOf('请求超时') >= 0) {
-        break;
-      }
       const low = msg.toLowerCase();
       if (useVision && (low.includes('image') || low.includes('vision') || low.includes('multimodal'))) {
-        useVision = false; loadingEl.textContent = '模型不支持图片输入，改为纯文本重试…'; continue;
+        useVision = false;
+        visionUnsupported = true;
+        loadingEl.textContent = '模型不支持图片输入，改为纯文本重试…';
+        continue;
       }
       if (useTools && (low.includes('tool') || low.includes('function'))) {
         useTools = false; conf.tools = false; saveAIConfig();
-        loadingEl.textContent = '模型不支持工具调用，改为文本模式重试…'; continue;
+        loadingEl.textContent = '模型不支持工具调用，改为文本模式重试…';
+        continue;
       }
       break;
     }
