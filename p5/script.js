@@ -1701,7 +1701,6 @@ async function runConversation(conf, useTools, useVision) {
   const attached = (useVision && selectedAll.length > 0) ? selectedAll.slice(0, IMG_ATTACH_LIMIT) : [];
   const apiMessages = [{ role: 'system', content: getSystemPrompt(useTools) }];
 
-  // 遍历历史：保留 tool_calls / tool_call_id 字段
   for (let i = 0; i < state.aiHistory.length - 1; i++) {
     const h = state.aiHistory[i];
     const msg = { role: h.role, content: h.content };
@@ -1720,7 +1719,6 @@ async function runConversation(conf, useTools, useVision) {
   } else { userContent = enrichedText; }
   apiMessages.push({ role: 'user', content: userContent });
 
-  // 本轮新增消息的起始索引（当前 user 之后）
   const startIndex = apiMessages.length;
 
   const MAX_ROUNDS = 6;
@@ -1733,7 +1731,6 @@ async function runConversation(conf, useTools, useVision) {
     const msg = data.choices && data.choices[0] && data.choices[0].message;
     if (!msg) throw new Error('响应格式异常');
 
-    // 无论是否有 tool_calls 都记录 assistant 消息
     const assistantMsg = { role: 'assistant', content: msg.content || '' };
     if (msg.tool_calls && msg.tool_calls.length) assistantMsg.tool_calls = msg.tool_calls;
     apiMessages.push(assistantMsg);
@@ -1830,7 +1827,6 @@ async function sendAIMessage(customPrompt) {
       break;
     } catch (err) {
       lastErr = err;
-      // 请求超时（callChatAPI 内部抛的中文 Error）→ 直接结束，不做降级重试
       if (err && /超时/.test(String(err.message || ''))) break;
       const msg = String(err && err.message || '');
       const low = msg.toLowerCase();
