@@ -1,9 +1,6 @@
 (function () {
 'use strict';
 
-/* ============================================================================
- * 1. 常量、DOM 引用与共享状态层
- * ============================================================================ */
 const P5_CDN = 'https://cdn.jsdelivr.net/npm/p5@1.11.3/lib/p5.min.js';
 const DRAFT_KEY = 'p5-editor.draft.v2';
 const SPLIT_KEY = 'p5-editor.split.v1';
@@ -126,12 +123,13 @@ const AI_TOOLS = [
     type: 'function',
     function: {
       name: 'write_p5_code',
-      description: '用新代码完全替换编辑器中的内容。适用于：从零开始写、要求完全重写、代码改动超过 70% 时。',
+      description: '生成完整的 p5.js 代码。编辑器为空白或模板时自动应用到编辑器；编辑器非空时只显示"应用到编辑器"按钮由用户确认，除非 mode="replace" 强制替换。适用于：从零开始写、要求完全重写、代码改动超过 70% 时。',
       parameters: {
         type: 'object',
         properties: {
           code: { type: 'string', description: '完整 p5.js 代码，不要用 markdown 包裹' },
           explanation: { type: 'string', description: '一两句话说明实现效果' },
+          mode: { type: 'string', enum: ['preview', 'replace'], description: '应用模式：preview=用户确认后应用（默认），replace=直接替换编辑器内容' },
           required_images: { type: 'array', items: { type: 'string' }, description: '代码中引用的图片名，无图片则空数组' }
         },
         required: ['code', 'explanation']
@@ -195,9 +193,6 @@ const AI_TOOLS = [
   }
 ];
 
-/* ============================================================================
- * 2. 通用工具函数
- * ============================================================================ */
 function showToast(msg, isError) {
   toastEl.textContent = msg;
   toastEl.classList.add('is-show');
@@ -261,9 +256,6 @@ function draw() {
 `;
 }
 
-/* ============================================================================
- * 3. 资源管理与 IndexedDB 增量存储层
- * ============================================================================ */
 function sanitizeImageName(originalName, existingNames) {
   const dotIdx = originalName.lastIndexOf('.');
   const rawExt = dotIdx >= 0 ? originalName.slice(dotIdx).toLowerCase() : '';
@@ -358,9 +350,6 @@ async function loadImagesFromDB() {
   } catch (_) { return []; }
 }
 
-/**
- * 增量同步图片到 IndexedDB，避免每次切换/上传都 clear 全表
- */
 async function saveImagesToDB(removedNames = []) {
   try {
     const db = await openImageDB();
@@ -641,9 +630,6 @@ btnImportUrlAsset.addEventListener('click', () => {
   } catch (_) { showToast('URL 格式无效'); }
 });
 
-/* ============================================================================
- * 4. 沙箱预览构建与导出层
- * ============================================================================ */
 function buildExportHTML(userCode) {
   let exportCode = userCode;
   state.uploadedImages.forEach(img => {
@@ -676,8 +662,7 @@ ${escapeScriptClose(exportCode)}
 function buildRuntimeHTML(userCode, isExport = false) {
   if (isExport) return buildExportHTML(userCode);
 
-const safeCode = escapeScriptClose(userCode);
-const userCodeJSON = escapeScriptClose(JSON.stringify(userCode));
+  const userCodeJSON = escapeScriptClose(JSON.stringify(userCode));
   const imageDataJSON = getImageDataJSON();
 
   const assetsMap = {};
@@ -835,7 +820,6 @@ window.addEventListener('unhandledrejection', function (e) {
     } catch (_) {}
   };
   document.head.appendChild(__script);
-  // 延迟回收 URL（避免 script 尚未执行就被释放）
   setTimeout(function () { try { URL.revokeObjectURL(__url); } catch (_) {} }, 10000);
 })();
 <\/script>
@@ -1095,9 +1079,6 @@ function handleRecordClick() {
   postToIframe('record-start');
 }
 
-/* ============================================================================
- * 5. 菜单、分割条与视图控制层
- * ============================================================================ */
 function closeAllMenus() {
   menuRight.hidden = true; menuLeft.hidden = true; previewMenu.hidden = true;
   if (menuAssets) menuAssets.hidden = true;
@@ -1245,9 +1226,6 @@ function loadDraft() {
   return null;
 }
 
-/* ============================================================================
- * 6. AI 助手与工具调用层
- * ============================================================================ */
 function loadAIConfig() {
   try {
     const raw = localStorage.getItem(AI_STORE_KEY);
@@ -1556,6 +1534,21 @@ function clearAIEmptyHint() {
 }
 
 function safeParseJSON(s) { try { return JSON.parse(s); } catch (_) { return {}; } }
+
+function trimAiHistory() {
+  const MAX_TURNS = 5;
+  let userCount = 0;
+  for (let i = state.aiHistory.length - 1; i >= 0; i--) {
+    if (state.aiHistory[i].role === 'user') {
+      userCount++;
+      if (userCount > MAX_TURNS) {
+        state.aiHistory.splice(0, i);
+        return;
+      }
+    }
+  }
+}
+
 function extractCodeFromText(text) {
   if (!text) return '';
   const fence = text.match(/```(?:js|javascript)?\s*([\s\S]*?)```/i);
@@ -1639,7 +1632,7 @@ function getSystemPrompt(useTools) {
     return base + `
 
 6. 必须调用工具进行修改，不要直接回复代码文本。根据场景选择合适的工具：
-   - write_p5_code：从零开始写，或进行全量重写、大范围修改时使用。
+   - write_p5_code：从零开始写，或进行全量重写、大范围修改时使用。mode="replace" 仅在用户明确说"完全替换""覆盖""直接改"时使用；否则用默认 preview 让用户确认。
    - append_code：用户明确要求"追加""再加一段""在末尾添加"时使用。
    - replace_selection：用户要求修改特定代码片段、或修复报错时，调用此工具替换编辑器中当前选中的代码。
    - get_image_meta / get_image_colors：需要分析图片时调用。`;
@@ -1707,7 +1700,16 @@ async function runConversation(conf, useTools, useVision) {
   const selectedAll = state.uploadedImages.filter(i => i.selected);
   const attached = (useVision && selectedAll.length > 0) ? selectedAll.slice(0, IMG_ATTACH_LIMIT) : [];
   const apiMessages = [{ role: 'system', content: getSystemPrompt(useTools) }];
-  for (let i = 0; i < state.aiHistory.length - 1; i++) apiMessages.push({ role: state.aiHistory[i].role, content: state.aiHistory[i].content });
+
+  // 遍历历史：保留 tool_calls / tool_call_id 字段
+  for (let i = 0; i < state.aiHistory.length - 1; i++) {
+    const h = state.aiHistory[i];
+    const msg = { role: h.role, content: h.content };
+    if (h.tool_calls) msg.tool_calls = h.tool_calls;
+    if (h.tool_call_id) msg.tool_call_id = h.tool_call_id;
+    apiMessages.push(msg);
+  }
+
   const currentUser = state.aiHistory[state.aiHistory.length - 1];
   const manifest = buildImageManifest(useVision, attached);
   const enrichedText = (manifest ? manifest + '\n\n' : '') + '用户需求：' + currentUser.content;
@@ -1718,14 +1720,23 @@ async function runConversation(conf, useTools, useVision) {
   } else { userContent = enrichedText; }
   apiMessages.push({ role: 'user', content: userContent });
 
+  // 本轮新增消息的起始索引（当前 user 之后）
+  const startIndex = apiMessages.length;
+
   const MAX_ROUNDS = 6;
   let finalCode = null;
   let finalExplain = '';
+  let finalWriteMode = 'preview';
 
   for (let round = 0; round < MAX_ROUNDS; round++) {
     const data = await callChatAPI(conf, apiMessages, useTools);
     const msg = data.choices && data.choices[0] && data.choices[0].message;
     if (!msg) throw new Error('响应格式异常');
+
+    // 无论是否有 tool_calls 都记录 assistant 消息
+    const assistantMsg = { role: 'assistant', content: msg.content || '' };
+    if (msg.tool_calls && msg.tool_calls.length) assistantMsg.tool_calls = msg.tool_calls;
+    apiMessages.push(assistantMsg);
 
     if (!msg.tool_calls || msg.tool_calls.length === 0) {
       const code = extractCodeFromText(msg.content || '');
@@ -1733,15 +1744,18 @@ async function runConversation(conf, useTools, useVision) {
       break;
     }
 
-    apiMessages.push({ role: 'assistant', content: msg.content || '', tool_calls: msg.tool_calls });
-
-    for (const tc of msg.tool_calls) {
+    for (let ti = 0; ti < msg.tool_calls.length; ti++) {
+      const tc = msg.tool_calls[ti];
       const fn = tc.function || {};
       const args = safeParseJSON(fn.arguments || '{}');
       let result;
 
       if (fn.name === 'write_p5_code') {
-        if (args.code) { finalCode = args.code; finalExplain = args.explanation || ''; }
+        if (args.code) {
+          finalCode = args.code;
+          finalExplain = args.explanation || '';
+          finalWriteMode = (args.mode === 'replace') ? 'replace' : 'preview';
+        }
         result = { ok: true, message: '代码已接收' };
       } else if (fn.name === 'append_code') {
         if (args.code && state.editor) {
@@ -1763,11 +1777,18 @@ async function runConversation(conf, useTools, useVision) {
         result = { ok: false, message: 'unknown tool: ' + fn.name };
       }
 
-      apiMessages.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(result) });
+      apiMessages.push({
+        role: 'tool',
+        tool_call_id: tc.id || ('call_' + round + '_' + ti),
+        content: JSON.stringify(result)
+      });
     }
     if (finalCode) break;
   }
-  return { code: finalCode, explanation: finalExplain };
+
+  const newMessages = apiMessages.slice(startIndex);
+
+  return { code: finalCode, explanation: finalExplain, newMessages, writeMode: finalWriteMode };
 }
 
 async function sendAIMessage(customPrompt) {
@@ -1785,27 +1806,32 @@ async function sendAIMessage(customPrompt) {
   appendAIMsg('user', prompt);
   const loadingEl = appendAIMsg('loading', '正在生成…');
   state.aiHistory.push({ role: 'user', content: prompt });
-  while (state.aiHistory.length > 10) state.aiHistory.shift();
+  trimAiHistory();
 
   const selectedAll = state.uploadedImages.filter(i => i.selected);
   const isErrorFix = !!state.pendingError;
   let useTools = isErrorFix ? false : !!conf.tools;
   let useVision = !!conf.vision && selectedAll.length > 0;
   let lastErr = null, finalCode = null, finalExplain = '';
-
+  let newMessages = [];
+  let finalWriteMode = 'preview';
   let visionUnsupported = false;
+
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      const result = await runConversation(conf, useTools, useVision, abortCtrl.signal);
-      finalCode = result.code; finalExplain = result.explanation;
+      const result = await runConversation(conf, useTools, useVision);
+      finalCode = result.code;
+      finalExplain = result.explanation;
       newMessages = result.newMessages || [];
+      finalWriteMode = result.writeMode || 'preview';
       conf.tools = useTools;
       if (visionUnsupported) conf.vision = false;
       saveAIConfig();
       break;
     } catch (err) {
       lastErr = err;
-      if (err && err.name === 'AbortError') break;
+      // 请求超时（callChatAPI 内部抛的中文 Error）→ 直接结束，不做降级重试
+      if (err && /超时/.test(String(err.message || ''))) break;
       const msg = String(err && err.message || '');
       const low = msg.toLowerCase();
       if (useVision && (low.includes('image') || low.includes('vision') || low.includes('multimodal'))) {
@@ -1826,6 +1852,8 @@ async function sendAIMessage(customPrompt) {
   loadingEl.remove();
 
   if (finalCode) {
+    if (newMessages.length) { state.aiHistory.push(...newMessages); trimAiHistory(); }
+
     if (state.pendingError && state.pendingError.replaceFull && state.editor) {
       const lastLine = state.editor.lastLine();
       const lastCh = state.editor.getLine(lastLine).length;
@@ -1837,20 +1865,25 @@ async function sendAIMessage(customPrompt) {
       appendAIMsg('ai', '✅ 已更新完整代码并重新运行。');
       state.pendingError = null;
     } else {
-      state.aiHistory.push({ role: 'assistant', content: finalExplain || '已生成代码' });
       appendAIResult(finalCode, finalExplain);
       const current = state.editor.getValue().trim();
       const isTemplate = current === buildTemplate().trim() || current === '';
-      if (isTemplate) { state.editor.setValue(finalCode); saveDraft(); updatePreview(); }
+      const shouldAutoApply = isTemplate || finalWriteMode === 'replace';
+      if (shouldAutoApply) { state.editor.setValue(finalCode); saveDraft(); updatePreview(); }
     }
   } else if (useTools) {
+    if (newMessages.length) { state.aiHistory.push(...newMessages); trimAiHistory(); }
     updatePreview();
     appendAIMsg('ai', '已完成局部修改。');
-    state.aiHistory.push({ role: 'assistant', content: '已完成局部修改。' });
   } else {
     state.aiHistory.pop();
     state.pendingError = null;
-    appendAIMsg('error', '请求失败：' + (lastErr && lastErr.message || '未知错误'));
+    const errMsg = (lastErr && lastErr.message) || '未知错误';
+    if (/超时/.test(errMsg)) {
+      appendAIMsg('error', '请求超时（' + (AI_REQUEST_TIMEOUT_MS / 1000) + ' 秒未响应），请检查网络或稍后重试');
+    } else {
+      appendAIMsg('error', '请求失败：' + errMsg);
+    }
   }
 
   state.aiSending = false;
@@ -1858,9 +1891,6 @@ async function sendAIMessage(customPrompt) {
   updateAIImageBar();
 }
 
-/* ============================================================================
- * 7. 事件绑定与初始化启动层
- * ============================================================================ */
 btnAI.addEventListener('click', () => { if (aiPane.hidden) openAIPanel(); else closeAIPanel(); });
 btnAIModelPlus.addEventListener('pointerdown', (e) => { e.preventDefault(); });
 btnAIModelPlus.addEventListener('click', (e) => {
