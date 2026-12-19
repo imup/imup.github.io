@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content" />
-<title>代码编辑器</title>
+<title>P5+Three编辑器</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/lib/codemirror.min.css" />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/theme/material-darker.min.css" />
 <link rel="stylesheet" href="style.css" />
@@ -160,6 +160,18 @@
       <span class="spacer"></span>
       <button class="ai-modal__btn" id="aiModalCancel" type="button">取消</button>
       <button class="ai-modal__btn ai-modal__btn--primary" id="aiModalSave" type="button">确定</button>
+    </div>
+  </div>
+</div>
+<div class="ai-modal" id="errorModal" hidden>
+  <div class="ai-modal__dialog">
+    <div class="ai-modal__title" style="color: #dc2626;">⚠️运行报错</div>
+    <div class="ai-modal__hint" id="errorModalText" style="font-size: 13px; margin-bottom: 16px; max-height: 150px; overflow-y: auto;">
+      错误信息加载中...
+    </div>
+    <div class="ai-modal__actions">
+      <button class="ai-modal__btn" id="errorModalCancel" type="button">取消</button>
+      <button class="ai-modal__btn ai-modal__btn--primary" id="errorModalFix" type="button">让AI修复</button>
     </div>
   </div>
 </div>
