@@ -676,7 +676,7 @@ ${escapeScriptClose(exportCode)}
 function buildRuntimeHTML(userCode, isExport = false) {
   if (isExport) return buildExportHTML(userCode);
 
-  const safeCode = escapeScriptClose(userCode);
+  const userCodeJSON = escapeScriptClose(JSON.stringify(userCode));
   const imageDataJSON = getImageDataJSON();
 
   const assetsMap = {};
@@ -690,7 +690,7 @@ function buildRuntimeHTML(userCode, isExport = false) {
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>p5.js Sketch</title>
 <style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:transparent;touch-action:none;}canvas{display:block;touch-action:none;}</style>
-<script src="${P5_CDN}" onerror="try{parent.postMessage({type:'p5-error',message:'p5.js 加载失败，请检查网络'},'*')}catch(_){}"><\/script>
+<script src="${P5_CDN}" crossorigin="anonymous" onerror="try{parent.postMessage({type:'p5-error',message:'p5.js 加载失败，请检查网络'},'*')}catch(_){}"><\/script>
 </head>
 <body>
 <script>
@@ -817,7 +817,25 @@ window.addEventListener('unhandledrejection', function (e) {
 })();
 <\/script>
 <script>
-${safeCode}
+(function () {
+  var __userCode = ${userCodeJSON};
+  var __blob = new Blob([__userCode], { type: 'text/javascript' });
+  var __url = URL.createObjectURL(__blob);
+  var __script = document.createElement('script');
+  __script.src = __url;
+  __script.onerror = function () {
+    try {
+      parent.postMessage({
+        type: 'code-error',
+        message: '用户代码加载失败（可能是语法错误或网络异常）',
+        lineno: 0,
+        colno: 0
+      }, '*');
+    } catch (_) {}
+  };
+  document.head.appendChild(__script);
+  setTimeout(function () { try { URL.revokeObjectURL(__url); } catch (_) {} }, 10000);
+})();
 <\/script>
 <script>
 var _recorder = null;
