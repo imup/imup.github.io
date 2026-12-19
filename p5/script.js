@@ -1457,24 +1457,33 @@ errorModalFix.addEventListener('click', () => {
   errorModal.hidden = true;
   if (!state.pendingError || !state.editor) return;
   const fullCode = state.editor.getValue();
-  const rawMsg = state.pendingError.message || '';
-  const isBlocked = !rawMsg || rawMsg === 'Script error.' || rawMsg.indexOf('Script error') >= 0;
+  const startLine = Math.max(0, state.pendingError.line - 8);
+  const endLine = Math.min(state.editor.lineCount() - 1, state.pendingError.line + 8);
+  let contextCode = '';
+  for (let i = startLine; i <= endLine; i++) {
+    contextCode += (i + 1) + ': ' + state.editor.getLine(i) + '\n';
+  }
 
-  const errLine = isBlocked
-    ? `错误信息："${rawMsg || '未捕获到具体错误'}"（浏览器安全策略屏蔽了详细信息，无法得知出错位置）`
-    : `错误信息："${rawMsg}"`;
+  const isAmbiguous =
+    !state.pendingError.message ||
+    state.pendingError.message === 'Script error.' ||
+    state.pendingError.message.indexOf('Script error') >= 0 ||
+    state.pendingError.line <= 1;
 
-  const hint = isBlocked
-    ? '\n\n请通读完整代码自行定位问题。常见原因：括号 {} 与 () 未配对、引号未闭合、函数体不完整、变量未定义、语法写错位置。\n'
+  const ambiguousHint = isAmbiguous
+    ? `\n\n⚠️ 注意：报错信息可能不准确（浏览器安全策略导致，行号可能是兜底的 1）。请优先排查语法错误：括号 \`{}\` 与 \`()\` 配对、引号闭合、函数体是否完整，再考虑运行时错误。不要仅根据"附近代码"动手。\n`
     : '';
 
-  const prompt = `我的 p5.js 代码在运行时报错，${errLine}。
-
+  const prompt = `我的 p5.js 代码在运行时报错（预览上报行号参考第 ${state.pendingError.line} 行），错误信息是："${state.pendingError.message}"。
+报错附近代码（第 ${startLine + 1}～${endLine + 1} 行）：
+\`\`\`js
+${contextCode}
+\`\`\`
 当前完整代码：
 \`\`\`js
 ${fullCode}
-\`\`\`${hint}
-请修复错误并返回**完整可运行的 p5.js 代码**，用 \`\`\`js 代码块包裹，不要省略已有结构。`;
+\`\`\`
+${ambiguousHint}请修复错误并返回**完整可运行的 p5.js 代码**，用 \`\`\`js 代码块包裹，不要省略已有结构。`;
 
   state.pendingError.replaceFull = true;
   if (aiPane.hidden) openAIPanel();
