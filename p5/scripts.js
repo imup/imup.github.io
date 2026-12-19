@@ -2196,21 +2196,20 @@ async function sendAIMessage(customPrompt) {
       const shouldAutoApply = isTemplate || finalWriteMode === 'replace';
       if (shouldAutoApply) { state.editor.setValue(finalCode); saveDraft(); updatePreview(); }
     }
-  } else if (useTools) {
+  } else if (!lastErr && useTools) {
     if (newMessages.length) { state.aiHistory.push(...newMessages); trimAiHistory(); }
     updatePreview();
     appendAIMsg('ai', '已完成局部修改。');
   } else {
     state.aiHistory.pop();
     state.pendingError = null;
-    const errMsg = (lastErr && lastErr.message) || '未知错误';
-    if (/超时/.test(errMsg)) {
+    const errMsg = lastErr ? (lastErr.message || '未知错误') : 'AI 未返回代码';
+    if (lastErr && /超时/.test(errMsg)) {
       appendAIMsg('error', '请求超时（' + (AI_REQUEST_TIMEOUT_MS / 1000) + ' 秒未响应），请检查网络或稍后重试');
     } else {
       appendAIMsg('error', '请求失败：' + errMsg);
     }
   }
-
   state.aiSending = false;
   updateSendState();
   updateAIImageBar();
