@@ -743,16 +743,15 @@ function buildExportHTML(userCode, engine) {
 }
 
 /* ---- 9.2 HTML 构建：运行时（注入 imageUrl / src / 录制器 / 错误上报） ---- */
-// 修改后
+// 修改后（Blob URL + document.write 同步加载）
 function buildP5RuntimeHTML(userCode) {
+  const userCodeJSON = escapeScriptClose(JSON.stringify(userCode));
   const imageDataJSON = getImageDataJSON();
   const assetsMap = {};
   state.importedAssets.forEach(asset => { assetsMap[asset.name] = asset.url; });
   const resJSON = escapeScriptClose(JSON.stringify(assetsMap));
-  const safeCode = escapeScriptClose(userCode);
 
-  // 第一段：到用户代码 <script> 开标签为止（不含）
-  const prefix = `<!DOCTYPE html>
+  return `<!DOCTYPE html>
 <html>
 <head>
 <meta charset="UTF-8">
@@ -764,18 +763,10 @@ function buildP5RuntimeHTML(userCode) {
 <body>
 <script>
 window.addEventListener('error', function (e) {
-  var lineno = e.lineno;
-  if (window.__USER_CODE_START_LINE__ && lineno) {
-    var isInline = !e.filename || e.filename.indexOf('srcdoc') >= 0;
-    if (isInline) {
-      lineno = lineno - window.__USER_CODE_START_LINE__ + 1;
-      if (lineno < 1) lineno = 1;
-    }
-  }
   try {
     var msg = e.message || '未知错误';
     if (msg === 'Script error.' && e.filename) msg = '跨域脚本错误：' + e.filename;
-    parent.postMessage({ type: 'code-error', message: msg, lineno: lineno, colno: e.colno || 0 }, '*');
+    parent.postMessage({ type: 'code-error', message: msg, lineno: e.lineno || 0, colno: e.colno || 0 }, '*');
   } catch (_) {}
 }, true);
 window.addEventListener('unhandledrejection', function (e) {
@@ -894,16 +885,18 @@ window.addEventListener('unhandledrejection', function (e) {
   }
 })();
 <\/script>
-<script>`;
-
-  // 计算用户代码第一行在文档中的行号
-  // prefix 最后一行是 `<script>`（lineCount 行），用户代码前会插入 offsetLine（lineCount+1 行），
-  // 用户代码第一行 = lineCount + 2
-  const lineCount = prefix.split('\n').length;
-  const userCodeStartLine = lineCount + 2;
-  const offsetLine = 'window.__USER_CODE_START_LINE__ = ' + userCodeStartLine + ';';
-
-  const suffix = `<\/script>
+<script>
+(function () {
+  var __userCode = ${userCodeJSON};
+  var __blob = new Blob([__userCode], { type: 'text/javascript' });
+  var __url = URL.createObjectURL(__blob);
+  // document.write + 外部 script：解析器阻塞等待加载执行完成（规范行为）
+  // - 无 createElement+appendChild 异步加载导致的中间空白帧（"闪两次"消失）
+  // - blob URL 有明确源标记，window.error 的 e.message / e.lineno 完整准确
+  document.write('<' + 'script src="' + __url + '"><' + '/script>');
+  setTimeout(function () { try { URL.revokeObjectURL(__url); } catch (_) {} }, 10000);
+})();
+<\/script>
 <script>
 var _recorder = null;
 var _chunks = [];
@@ -948,20 +941,17 @@ document.addEventListener('dblclick', function (e) { e.preventDefault(); }, { pa
 <\/script>
 </body>
 </html>`;
-
-  // 用户代码内联注入（同步执行，无中间空白帧）
-  return prefix + '\n' + offsetLine + '\n' + safeCode + '\n' + suffix;
 }
 
-// 修改后
+// 修改后（Blob URL + document.write 同步加载）
 function buildThreeRuntimeHTML(userCode) {
+  const userCodeJSON = escapeScriptClose(JSON.stringify(userCode));
   const imageDataJSON = getImageDataJSON();
   const assetsMap = {};
   state.importedAssets.forEach(asset => { assetsMap[asset.name] = asset.url; });
   const resJSON = escapeScriptClose(JSON.stringify(assetsMap));
-  const safeCode = escapeScriptClose(userCode);
 
-  const prefix = `<!DOCTYPE html>
+  return `<!DOCTYPE html>
 <html>
 <head>
 <meta charset="UTF-8">
@@ -974,18 +964,10 @@ function buildThreeRuntimeHTML(userCode) {
 <body>
 <script>
 window.addEventListener('error', function (e) {
-  var lineno = e.lineno;
-  if (window.__USER_CODE_START_LINE__ && lineno) {
-    var isInline = !e.filename || e.filename.indexOf('srcdoc') >= 0;
-    if (isInline) {
-      lineno = lineno - window.__USER_CODE_START_LINE__ + 1;
-      if (lineno < 1) lineno = 1;
-    }
-  }
   try {
     var msg = e.message || '未知错误';
     if (msg === 'Script error.' && e.filename) msg = '跨域脚本错误：' + e.filename;
-    parent.postMessage({ type: 'code-error', message: msg, lineno: lineno, colno: e.colno || 0 }, '*');
+    parent.postMessage({ type: 'code-error', message: msg, lineno: e.lineno || 0, colno: e.colno || 0 }, '*');
   } catch (_) {}
 }, true);
 window.addEventListener('unhandledrejection', function (e) {
@@ -1019,18 +1001,20 @@ window.addEventListener('unhandledrejection', function (e) {
         }
       });
     } catch (_) {
-      // Proxy 不可用时跳过（现代浏览器支持，退化到模板/提示词里显式设置）
+      // Proxy 不可用时跳过
     }
   }
 })();
 <\/script>
-<script>`;
-
-  const lineCount = prefix.split('\n').length;
-  const userCodeStartLine = lineCount + 2;
-  const offsetLine = 'window.__USER_CODE_START_LINE__ = ' + userCodeStartLine + ';';
-
-  const suffix = `<\/script>
+<script>
+(function () {
+  var __userCode = ${userCodeJSON};
+  var __blob = new Blob([__userCode], { type: 'text/javascript' });
+  var __url = URL.createObjectURL(__blob);
+  document.write('<' + 'script src="' + __url + '"><' + '/script>');
+  setTimeout(function () { try { URL.revokeObjectURL(__url); } catch (_) {} }, 10000);
+})();
+<\/script>
 <script>
 var _recorder = null;
 var _chunks = [];
@@ -1075,8 +1059,6 @@ document.addEventListener('dblclick', function (e) { e.preventDefault(); }, { pa
 <\/script>
 </body>
 </html>`;
-
-  return prefix + '\n' + offsetLine + '\n' + safeCode + '\n' + suffix;
 }
 
 function buildRuntimeHTML(userCode, isExport = false, engine) {
