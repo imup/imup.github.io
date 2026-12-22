@@ -743,14 +743,16 @@ function buildExportHTML(userCode, engine) {
 }
 
 /* ---- 9.2 HTML 构建：运行时（注入 imageUrl / src / 录制器 / 错误上报） ---- */
+// 修改后
 function buildP5RuntimeHTML(userCode) {
-  const userCodeJSON = escapeScriptClose(JSON.stringify(userCode));
   const imageDataJSON = getImageDataJSON();
   const assetsMap = {};
   state.importedAssets.forEach(asset => { assetsMap[asset.name] = asset.url; });
   const resJSON = escapeScriptClose(JSON.stringify(assetsMap));
+  const safeCode = escapeScriptClose(userCode);
 
-  return `<!DOCTYPE html>
+  // 第一段：到用户代码 <script> 开标签为止（不含）
+  const prefix = `<!DOCTYPE html>
 <html>
 <head>
 <meta charset="UTF-8">
@@ -762,16 +764,25 @@ function buildP5RuntimeHTML(userCode) {
 <body>
 <script>
 window.addEventListener('error', function (e) {
+  var lineno = e.lineno;
+  if (window.__USER_CODE_START_LINE__ && lineno) {
+    var isInline = !e.filename || e.filename.indexOf('srcdoc') >= 0;
+    if (isInline) {
+      lineno = lineno - window.__USER_CODE_START_LINE__ + 1;
+      if (lineno < 1) lineno = 1;
+    }
+  }
   try {
     var msg = e.message || '未知错误';
     if (msg === 'Script error.' && e.filename) msg = '跨域脚本错误：' + e.filename;
-    parent.postMessage({ type: 'code-error', message: msg, lineno: e.lineno || 0, colno: e.colno || 0 }, '*');
+    parent.postMessage({ type: 'code-error', message: msg, lineno: lineno, colno: e.colno || 0 }, '*');
   } catch (_) {}
 }, true);
 window.addEventListener('unhandledrejection', function (e) {
   try { parent.postMessage({ type: 'code-error', message: 'Promise: ' + (e.reason && e.reason.message ? e.reason.message : String(e.reason)) }, '*'); } catch (_) {}
 });
-
+<\/script>
+<script>
 (function () {
   var _images = ${imageDataJSON};
   var _resources = ${resJSON};
@@ -883,27 +894,16 @@ window.addEventListener('unhandledrejection', function (e) {
   }
 })();
 <\/script>
-<script>
-(function () {
-  var __userCode = ${userCodeJSON};
-  var __blob = new Blob([__userCode], { type: 'text/javascript' });
-  var __url = URL.createObjectURL(__blob);
-  var __script = document.createElement('script');
-  __script.src = __url;
-  __script.onerror = function () {
-    try {
-      parent.postMessage({
-        type: 'code-error',
-        message: '用户代码加载失败（可能是语法错误或网络异常）',
-        lineno: 0,
-        colno: 0
-      }, '*');
-    } catch (_) {}
-  };
-  document.head.appendChild(__script);
-  setTimeout(function () { try { URL.revokeObjectURL(__url); } catch (_) {} }, 10000);
-})();
-<\/script>
+<script>`;
+
+  // 计算用户代码第一行在文档中的行号
+  // prefix 最后一行是 `<script>`（lineCount 行），用户代码前会插入 offsetLine（lineCount+1 行），
+  // 用户代码第一行 = lineCount + 2
+  const lineCount = prefix.split('\n').length;
+  const userCodeStartLine = lineCount + 2;
+  const offsetLine = 'window.__USER_CODE_START_LINE__ = ' + userCodeStartLine + ';';
+
+  const suffix = `<\/script>
 <script>
 var _recorder = null;
 var _chunks = [];
@@ -948,16 +948,20 @@ document.addEventListener('dblclick', function (e) { e.preventDefault(); }, { pa
 <\/script>
 </body>
 </html>`;
+
+  // 用户代码内联注入（同步执行，无中间空白帧）
+  return prefix + '\n' + offsetLine + '\n' + safeCode + '\n' + suffix;
 }
 
+// 修改后
 function buildThreeRuntimeHTML(userCode) {
-  const userCodeJSON = escapeScriptClose(JSON.stringify(userCode));
   const imageDataJSON = getImageDataJSON();
   const assetsMap = {};
   state.importedAssets.forEach(asset => { assetsMap[asset.name] = asset.url; });
   const resJSON = escapeScriptClose(JSON.stringify(assetsMap));
+  const safeCode = escapeScriptClose(userCode);
 
-  return `<!DOCTYPE html>
+  const prefix = `<!DOCTYPE html>
 <html>
 <head>
 <meta charset="UTF-8">
@@ -970,16 +974,25 @@ function buildThreeRuntimeHTML(userCode) {
 <body>
 <script>
 window.addEventListener('error', function (e) {
+  var lineno = e.lineno;
+  if (window.__USER_CODE_START_LINE__ && lineno) {
+    var isInline = !e.filename || e.filename.indexOf('srcdoc') >= 0;
+    if (isInline) {
+      lineno = lineno - window.__USER_CODE_START_LINE__ + 1;
+      if (lineno < 1) lineno = 1;
+    }
+  }
   try {
     var msg = e.message || '未知错误';
     if (msg === 'Script error.' && e.filename) msg = '跨域脚本错误：' + e.filename;
-    parent.postMessage({ type: 'code-error', message: msg, lineno: e.lineno || 0, colno: e.colno || 0 }, '*');
+    parent.postMessage({ type: 'code-error', message: msg, lineno: lineno, colno: e.colno || 0 }, '*');
   } catch (_) {}
 }, true);
 window.addEventListener('unhandledrejection', function (e) {
   try { parent.postMessage({ type: 'code-error', message: 'Promise: ' + (e.reason && e.reason.message ? e.reason.message : String(e.reason)) }, '*'); } catch (_) {}
 });
-
+<\/script>
+<script>
 (function () {
   var _images = ${imageDataJSON};
   var _resources = ${resJSON};
@@ -1011,27 +1024,13 @@ window.addEventListener('unhandledrejection', function (e) {
   }
 })();
 <\/script>
-<script>
-(function () {
-  var __userCode = ${userCodeJSON};
-  var __blob = new Blob([__userCode], { type: 'text/javascript' });
-  var __url = URL.createObjectURL(__blob);
-  var __script = document.createElement('script');
-  __script.src = __url;
-  __script.onerror = function () {
-    try {
-      parent.postMessage({
-        type: 'code-error',
-        message: '用户代码加载失败（可能是语法错误或网络异常）',
-        lineno: 0,
-        colno: 0
-      }, '*');
-    } catch (_) {}
-  };
-  document.head.appendChild(__script);
-  setTimeout(function () { try { URL.revokeObjectURL(__url); } catch (_) {} }, 10000);
-})();
-<\/script>
+<script>`;
+
+  const lineCount = prefix.split('\n').length;
+  const userCodeStartLine = lineCount + 2;
+  const offsetLine = 'window.__USER_CODE_START_LINE__ = ' + userCodeStartLine + ';';
+
+  const suffix = `<\/script>
 <script>
 var _recorder = null;
 var _chunks = [];
@@ -1076,6 +1075,8 @@ document.addEventListener('dblclick', function (e) { e.preventDefault(); }, { pa
 <\/script>
 </body>
 </html>`;
+
+  return prefix + '\n' + offsetLine + '\n' + safeCode + '\n' + suffix;
 }
 
 function buildRuntimeHTML(userCode, isExport = false, engine) {
