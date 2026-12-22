@@ -7,6 +7,12 @@
 const P5_CDN = 'https://cdn.jsdelivr.net/npm/p5@1.11.3/lib/p5.min.js';
 const THREE_CDN = 'https://cdn.jsdelivr.net/npm/three@0.138.0/build/three.min.js';
 const ORBIT_CONTROLS_CDN = 'https://cdn.jsdelivr.net/npm/three@0.138.0/examples/js/controls/OrbitControls.js';
+// 【本次变更】three.js r138 examples/js（经典脚本风格，加载后自动挂到 THREE.*）
+// 顺序要求：BufferGeometryUtils 必须先于 GLTFLoader 加载（GLTFLoader 依赖它）
+const THREE_BUFFER_GEOMETRY_UTILS_CDN = 'https://cdn.jsdelivr.net/npm/three@0.138.0/examples/js/utils/BufferGeometryUtils.js';
+const THREE_GLTF_LOADER_CDN = 'https://cdn.jsdelivr.net/npm/three@0.138.0/examples/js/loaders/GLTFLoader.js';
+const THREE_OBJ_LOADER_CDN = 'https://cdn.jsdelivr.net/npm/three@0.138.0/examples/js/loaders/OBJLoader.js';
+const THREE_STL_LOADER_CDN = 'https://cdn.jsdelivr.net/npm/three@0.138.0/examples/js/loaders/STLLoader.js';
 
 const ENGINE_KEY = 'p5-editor.engine.v1';
 const SPLIT_KEY = 'p5-editor.split.v1';
@@ -234,8 +240,9 @@ function draw() {
 `;
 }
 
+// 【本次变更】cube 提升为全局变量，animate 里加旋转动画
 function buildThreeTemplate() {
-  return `let scene, camera, renderer, controls;
+  return `let scene, camera, renderer, controls, cube;
 
 function init() {
   // Scene
@@ -266,7 +273,7 @@ function init() {
   // Object
   const geometry = new THREE.BoxGeometry(1.5, 1.5, 1.5);
   const material = new THREE.MeshStandardMaterial({ color: 0x4ade80, roughness: 0.4, metalness: 0.2 });
-  const cube = new THREE.Mesh(geometry, material);
+  cube = new THREE.Mesh(geometry, material);
   scene.add(cube);
 
   window.addEventListener('resize', onWindowResize);
@@ -281,6 +288,10 @@ function onWindowResize() {
 
 function animate() {
   requestAnimationFrame(animate);
+  if (cube) {
+    cube.rotation.x += 0.01;
+    cube.rotation.y += 0.01;
+  }
   controls.update();
   renderer.render(scene, camera);
 }
@@ -587,13 +598,15 @@ function getImageDataJSON() {
 }
 
 /* =========================================================
- * 8. 资源管理（音频 / 视频 / 字体 / 数据）
+ * 8. 资源管理（音频 / 视频 / 字体 / 模型 / 数据）
  * ========================================================= */
+// 【本次变更】新增 model 分类（.glb / .obj / .stl）
 function getAssetType(ext) {
   ext = ext.toLowerCase();
   if (['.mp3', '.wav', '.ogg', '.m4a'].includes(ext)) return 'audio';
   if (['.mp4', '.webm', '.mov'].includes(ext)) return 'video';
   if (['.ttf', '.otf', '.woff', '.woff2'].includes(ext)) return 'font';
+  if (['.glb', '.obj', '.stl'].includes(ext)) return 'model';
   return 'data';
 }
 function sanitizeAssetName(originalName, existingNames) {
@@ -618,7 +631,8 @@ function renderAssetList() {
   header.className = 'asset-list__header';
   header.textContent = '已导入资源（' + state.importedAssets.length + '）';
   assetList.appendChild(header);
-  const icons = { audio: '🎵', video: '🎬', font: '🔤', data: '📄' };
+  // 【本次变更】新增 model 图标
+  const icons = { audio: '🎵', video: '🎬', font: '🔤', model: '🧊', data: '📄' };
   state.importedAssets.forEach(asset => {
     const item = document.createElement('div');
     item.className = 'asset-item';
@@ -717,6 +731,7 @@ ${escapeScriptClose(exportCode)}
 </html>`;
 }
 
+// 【本次变更】注入 4 个 loader（BufferGeometryUtils 必须在 GLTFLoader 前）
 function buildThreeExportHTML(exportCode) {
   return `<!DOCTYPE html>
 <html>
@@ -727,6 +742,10 @@ function buildThreeExportHTML(exportCode) {
 <style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;touch-action:none;}canvas{display:block;touch-action:none;}</style>
 <script src="${THREE_CDN}"><\/script>
 <script src="${ORBIT_CONTROLS_CDN}"><\/script>
+<script src="${THREE_BUFFER_GEOMETRY_UTILS_CDN}"><\/script>
+<script src="${THREE_GLTF_LOADER_CDN}"><\/script>
+<script src="${THREE_OBJ_LOADER_CDN}"><\/script>
+<script src="${THREE_STL_LOADER_CDN}"><\/script>
 </head>
 <body>
 <script>
@@ -743,7 +762,6 @@ function buildExportHTML(userCode, engine) {
 }
 
 /* ---- 9.2 HTML 构建：运行时（注入 imageUrl / src / 录制器 / 错误上报） ---- */
-// 修改后（Blob URL + document.write 同步加载）
 function buildP5RuntimeHTML(userCode) {
   const userCodeJSON = escapeScriptClose(JSON.stringify(userCode));
   const imageDataJSON = getImageDataJSON();
@@ -943,7 +961,7 @@ document.addEventListener('dblclick', function (e) { e.preventDefault(); }, { pa
 </html>`;
 }
 
-// 修改后（Blob URL + document.write 同步加载）
+// 【本次变更】注入 4 个 loader（BufferGeometryUtils 必须在 GLTFLoader 前）
 function buildThreeRuntimeHTML(userCode) {
   const userCodeJSON = escapeScriptClose(JSON.stringify(userCode));
   const imageDataJSON = getImageDataJSON();
@@ -960,6 +978,10 @@ function buildThreeRuntimeHTML(userCode) {
 <style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:transparent;touch-action:none;}canvas{display:block;touch-action:none;}</style>
 <script src="${THREE_CDN}" crossorigin="anonymous" onerror="try{parent.postMessage({type:'p5-error',message:'three.js 加载失败，请检查网络'},'*')}catch(_){}"><\/script>
 <script src="${ORBIT_CONTROLS_CDN}" crossorigin="anonymous" onerror="try{parent.postMessage({type:'p5-error',message:'OrbitControls 加载失败，请检查网络'},'*')}catch(_){}"><\/script>
+<script src="${THREE_BUFFER_GEOMETRY_UTILS_CDN}" crossorigin="anonymous" onerror="try{parent.postMessage({type:'p5-error',message:'BufferGeometryUtils 加载失败，请检查网络'},'*')}catch(_){}"><\/script>
+<script src="${THREE_GLTF_LOADER_CDN}" crossorigin="anonymous" onerror="try{parent.postMessage({type:'p5-error',message:'GLTFLoader 加载失败，请检查网络'},'*')}catch(_){}"><\/script>
+<script src="${THREE_OBJ_LOADER_CDN}" crossorigin="anonymous" onerror="try{parent.postMessage({type:'p5-error',message:'OBJLoader 加载失败，请检查网络'},'*')}catch(_){}"><\/script>
+<script src="${THREE_STL_LOADER_CDN}" crossorigin="anonymous" onerror="try{parent.postMessage({type:'p5-error',message:'STLLoader 加载失败，请检查网络'},'*')}catch(_){}"><\/script>
 </head>
 <body>
 <script>
@@ -1963,16 +1985,40 @@ function getP5SystemPrompt(useTools) {
 6. 直接回复代码，用 \`\`\`js 代码块包裹，不要加多余解释。`;
 }
 
+// 【本次变更】规则 2 增加 loader 列表；规则 6 增加模型加载模板
 function getThreeSystemPrompt(useTools) {
   const base = `你是 three.js 专家。根据用户描述生成可直接运行的 three.js 代码。
 
 规则：
 1. 代码必须完整可运行：包含 Scene / Camera / Renderer 初始化、窗口 resize 处理、requestAnimationFrame 动画循环。
-2. 使用全局 THREE 命名空间（如 new THREE.Scene()），不要 import 或 require。可用库只有 THREE 核心 + THREE.OrbitControls（已预加载）。其他 addons 不可用。
+2. 使用全局 THREE 命名空间（如 new THREE.Scene()），不要 import 或 require。可用库：THREE 核心 + THREE.OrbitControls + THREE.GLTFLoader + THREE.OBJLoader + THREE.STLLoader（均已预加载）。其他 addons 不可用。
 3. 渲染器：使用 new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true })，把 renderer.domElement 挂到 document.body。preserveDrawingBuffer 保证 PNG 导出有效。
 4. 响应式：window.addEventListener('resize', ...) 更新 camera.aspect 和 renderer.setSize；或者用 window.innerWidth / window.innerHeight 在 animate 里检查。
 5. 图片资源：imageUrl['名字']，来自"可用图片"清单。用 new THREE.TextureLoader().load(imageUrl['名字']) 加载纹理。three.js 下没有 imageMax / imageMin，不要使用。
-6. 其他资源（音频、视频、数据）：src['名']。
+6. 其他资源（音频、视频、数据、3D 模型）：src['名']。
+   - 3D 模型（type=model）用对应 loader 加载。常用模板：
+     // GLB（推荐，单文件自包含，支持动画/材质/骨骼）
+     new THREE.GLTFLoader().load(src['模型名.glb'], (gltf) => {
+       scene.add(gltf.scene);
+       // 自动 fit 相机（模型尺寸差异大时避免看不见）
+       const box = new THREE.Box3().setFromObject(gltf.scene);
+       const size = box.getSize(new THREE.Vector3()).length();
+       const center = box.getCenter(new THREE.Vector3());
+       camera.position.copy(center).add(new THREE.Vector3(size, size, size));
+       camera.lookAt(center);
+       if (typeof controls !== 'undefined' && controls) controls.target.copy(center);
+     });
+     // OBJ（无材质，需手动赋 Material）
+     new THREE.OBJLoader().load(src['模型名.obj'], (group) => {
+       group.traverse((o) => { if (o.isMesh) o.material = new THREE.MeshStandardMaterial({ color: 0x4ade80 }); });
+       scene.add(group);
+     });
+     // STL（纯几何体，需手动赋 Material）
+     new THREE.STLLoader().load(src['模型名.stl'], (geometry) => {
+       const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: 0x4ade80 }));
+       scene.add(mesh);
+     });
+   - 不支持 .gltf（外部引用 .bin/纹理，多文件）；不支持 Draco 压缩的 .glb。若用户模型加载失败，先提示此限制再考虑改代码。
 7. 不要引入外部库。`;
 
   if (useTools) {
@@ -1994,6 +2040,7 @@ function getSystemPrompt(useTools, engine) {
   return engine === 'three' ? getThreeSystemPrompt(useTools) : getP5SystemPrompt(useTools);
 }
 
+// 【本次变更】three 引擎 + 有模型资源时，额外提示 loader 映射
 function buildImageManifest(useVision, attached, engine) {
   engine = engine || state.engine;
   if (state.uploadedImages.length === 0 && state.importedAssets.length === 0) return '';
@@ -2018,6 +2065,9 @@ function buildImageManifest(useVision, attached, engine) {
     lines.push('其他资源：');
     state.importedAssets.forEach(asset => { lines.push(`- ${asset.name} (${asset.type})`); });
     lines.push(`其他资源引用方式：src['名字']`);
+    if (engine === 'three' && state.importedAssets.some(a => a.type === 'model')) {
+      lines.push(`3D 模型（model）：.glb 用 THREE.GLTFLoader，.obj 用 THREE.OBJLoader，.stl 用 THREE.STLLoader`);
+    }
   }
   return lines.join('\n');
 }
