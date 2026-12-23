@@ -1,14 +1,10 @@
 (function () {
 'use strict';
 
-/* =========================================================
- * 1. 常量：CDN / localStorage Key / 配置
- * ========================================================= */
 const P5_CDN = 'https://cdn.jsdelivr.net/npm/p5@1.11.3/lib/p5.min.js';
 const THREE_CDN = 'https://cdn.jsdelivr.net/npm/three@0.138.0/build/three.min.js';
 const ORBIT_CONTROLS_CDN = 'https://cdn.jsdelivr.net/npm/three@0.138.0/examples/js/controls/OrbitControls.js';
-// 【本次变更】three.js r138 examples/js（经典脚本风格，加载后自动挂到 THREE.*）
-// 顺序要求：BufferGeometryUtils 必须先于 GLTFLoader 加载（GLTFLoader 依赖它）
+
 const THREE_BUFFER_GEOMETRY_UTILS_CDN = 'https://cdn.jsdelivr.net/npm/three@0.138.0/examples/js/utils/BufferGeometryUtils.js';
 const THREE_GLTF_LOADER_CDN = 'https://cdn.jsdelivr.net/npm/three@0.138.0/examples/js/loaders/GLTFLoader.js';
 const THREE_OBJ_LOADER_CDN = 'https://cdn.jsdelivr.net/npm/three@0.138.0/examples/js/loaders/OBJLoader.js';
@@ -26,9 +22,6 @@ const IMG_DB_VERSION = 1;
 const IMG_ATTACH_LIMIT = 5;
 const AI_REQUEST_TIMEOUT_MS = 60000;
 
-/* =========================================================
- * 2. DOM 引用
- * ========================================================= */
 const $ = id => document.getElementById(id);
 const appEl = $('app');
 const previewWrap = $('previewWrap');
@@ -94,7 +87,6 @@ const errorModalCancel = $('errorModalCancel');
 const errorModalFix = $('errorModalFix');
 const bgBtns = Array.from(document.querySelectorAll('.bg-btn'));
 
-// 切换引擎按钮：优先使用 index.html 中已有元素；若不存在则动态插入到 btnFormat 之后
 let btnSwitchEngine = $('btnSwitchEngine');
 if (!btnSwitchEngine && btnFormat && btnFormat.parentNode) {
   btnSwitchEngine = document.createElement('button');
@@ -106,49 +98,37 @@ if (!btnSwitchEngine && btnFormat && btnFormat.parentNode) {
   btnFormat.parentNode.insertBefore(btnSwitchEngine, btnFormat.nextSibling);
 }
 
-/* =========================================================
- * 3. 全局状态
- * ========================================================= */
 const state = {
-  // 编辑器
   editor: null,
   cmWrapper: null,
   lastEditorVisible: true,
 
-  // 预览 / 渲染
   renderTimer: null,
   inputTimer: 0,
   stageScale: 1,
   previewBg: 'checker',
   wrapEnabled: false,
   autoPreviewEnabled: true,
-  engine: 'p5',               // 'p5' | 'three'
+  engine: 'p5',           
 
-  // 录制
   isRecording: false,
   pendingRecord: null,
 
-  // 图片
   uploadedImages: [],
   imgSeq: 0,
   imageJSONCache: { key: '', json: '{}' },
   dbPromise: null,
 
-  // 资源
   importedAssets: [],
   assetSeq: 0,
 
-  // 分屏
   splitRatio: 0.8,
 
-  // 错误处理
   isManualRun: false,
   pendingError: null,
 
-  // 提示
   toastTimer: null,
 
-  // AI
   aiConfig: { configs: {}, current: null },
   aiHistory: [],
   aiSending: false,
@@ -156,9 +136,6 @@ const state = {
   modalTestAbort: null
 };
 
-/* =========================================================
- * 4. 图标 / 预设 / 引擎元数据
- * ========================================================= */
 const ICON_AI = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3L13.8 9.2L20 11L13.8 12.8L12 19L10.2 12.8L4 11L10.2 9.2L12 3Z" fill="currentColor"/></svg>`;
 const ICON_CODE = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9.4 16.6L4.8 12l4.6-4.6L8 6l-6 6 6 6 1.4-1.4zm5.2 0l4.6-4.6-4.6-4.6L16 6l6 6-6 6-1.4-1.4z" fill="currentColor"/></svg>`;
 
@@ -169,9 +146,6 @@ const AI_PRESETS = {
   custom:   { label: '自定义',   endpoint: '', model: '', tools: false, vision: false }
 };
 
-/* =========================================================
- * 5. 通用工具函数
- * ========================================================= */
 function showToast(msg, isError) {
   toastEl.textContent = msg;
   toastEl.classList.add('is-show');
@@ -211,9 +185,6 @@ function escapeScriptClose(str) {
 }
 function safeParseJSON(s) { try { return JSON.parse(s); } catch (_) { return {}; } }
 
-/* =========================================================
- * 6. 模板：p5.js / three.js
- * ========================================================= */
 function buildP5Template() {
   return `let img;
 
@@ -240,7 +211,6 @@ function draw() {
 `;
 }
 
-// 【本次变更】cube 提升为全局变量，animate 里加旋转动画
 function buildThreeTemplate() {
   return `let scene, camera, renderer, controls, cube;
 
@@ -305,11 +275,6 @@ function buildTemplate(engine) {
   return engine === 'three' ? buildThreeTemplate() : buildP5Template();
 }
 
-/* =========================================================
- * 7. 图片管理
- * ========================================================= */
-
-/* ---- 7.1 文件名清洗 ---- */
 function sanitizeImageName(originalName, existingNames) {
   const dotIdx = originalName.lastIndexOf('.');
   const rawExt = dotIdx >= 0 ? originalName.slice(dotIdx).toLowerCase() : '';
@@ -348,7 +313,6 @@ function sanitizeRename(raw, currentName) {
   return candidate;
 }
 
-/* ---- 7.2 图片压缩（DataURL） ---- */
 function compressImage(file) {
   return new Promise((resolve, reject) => {
     if (!file.type || !file.type.startsWith('image/')) { reject(new Error('不是图片文件')); return; }
@@ -387,7 +351,6 @@ function compressImage(file) {
   });
 }
 
-/* ---- 7.3 IndexedDB 持久化 ---- */
 function openImageDB() {
   if (state.dbPromise) return state.dbPromise;
   state.dbPromise = new Promise((resolve, reject) => {
@@ -432,7 +395,6 @@ async function saveImagesToDB(removedNames = []) {
   } catch (_) {}
 }
 
-/* ---- 7.4 图片列表渲染 / 长按改名 ---- */
 function renderImageList() {
   if (state.uploadedImages.length === 0) { imgList.hidden = true; imgList.innerHTML = ''; return; }
   imgList.hidden = false; imgList.innerHTML = '';
@@ -510,7 +472,6 @@ function attachRenameHandlers(item, nameEl, img) {
   nameEl.addEventListener('contextmenu', (e) => e.preventDefault());
 }
 
-/* ---- 7.5 图片操作：重命名 / 选择 / 删除 ---- */
 async function doRenameImage(oldName, newName) {
   const img = state.uploadedImages.find(i => i.name === oldName);
   if (!img) return;
@@ -553,7 +514,6 @@ function deleteImage(name) {
   renderImageList(); saveImagesToDB([name]); schedulePreview(); updateAIImageBar();
 }
 
-/* ---- 7.6 图片上传 ---- */
 btnUploadImage.addEventListener('click', () => { imageInput.value = ''; imageInput.click(); });
 imageInput.addEventListener('change', async (e) => {
   const files = Array.from(e.target.files || []);
@@ -576,7 +536,6 @@ imageInput.addEventListener('change', async (e) => {
   renderImageList(); saveImagesToDB(); schedulePreview(); updateAIImageBar();
 });
 
-/* ---- 7.7 图片数据序列化（给 iframe 注入） ---- */
 function getImageDataJSON() {
   const keyParts = [];
   state.uploadedImages.forEach(img => {
@@ -597,10 +556,6 @@ function getImageDataJSON() {
   return json;
 }
 
-/* =========================================================
- * 8. 资源管理（音频 / 视频 / 字体 / 模型 / 数据）
- * ========================================================= */
-// 【本次变更】新增 model 分类（.glb / .obj / .stl）
 function getAssetType(ext) {
   ext = ext.toLowerCase();
   if (['.mp3', '.wav', '.ogg', '.m4a'].includes(ext)) return 'audio';
@@ -693,11 +648,6 @@ btnImportUrlAsset.addEventListener('click', () => {
   } catch (_) { showToast('URL 格式无效'); }
 });
 
-/* =========================================================
- * 9. 预览 / 运行 / 缩放 / 背景
- * ========================================================= */
-
-/* ---- 9.1 HTML 构建：导出（替换资源路径为相对路径） ---- */
 function replaceExportResourcePaths(userCode) {
   let exportCode = userCode;
   state.uploadedImages.forEach(img => {
@@ -731,7 +681,6 @@ ${escapeScriptClose(exportCode)}
 </html>`;
 }
 
-// 【本次变更】注入 4 个 loader（BufferGeometryUtils 必须在 GLTFLoader 前）
 function buildThreeExportHTML(exportCode) {
   return `<!DOCTYPE html>
 <html>
@@ -761,7 +710,6 @@ function buildExportHTML(userCode, engine) {
   return engine === 'three' ? buildThreeExportHTML(exportCode) : buildP5ExportHTML(exportCode);
 }
 
-/* ---- 9.2 HTML 构建：运行时（注入 imageUrl / src / 录制器 / 错误上报） ---- */
 function buildP5RuntimeHTML(userCode) {
   const userCodeJSON = escapeScriptClose(JSON.stringify(userCode));
   const imageDataJSON = getImageDataJSON();
@@ -961,7 +909,6 @@ document.addEventListener('dblclick', function (e) { e.preventDefault(); }, { pa
 </html>`;
 }
 
-// 【本次变更】注入 4 个 loader（BufferGeometryUtils 必须在 GLTFLoader 前）
 function buildThreeRuntimeHTML(userCode) {
   const userCodeJSON = escapeScriptClose(JSON.stringify(userCode));
   const imageDataJSON = getImageDataJSON();
@@ -1090,7 +1037,6 @@ function buildRuntimeHTML(userCode, isExport = false, engine) {
   return buildP5RuntimeHTML(userCode);
 }
 
-/* ---- 9.3 预览控制 ---- */
 function updatePreview(manual = false) {
   state.isManualRun = manual;
   const code = state.editor ? state.editor.getValue() : buildTemplate();
@@ -1118,7 +1064,6 @@ function postToIframe(type) {
   } catch (_) {}
 }
 
-/* ---- 9.4 缩放 ---- */
 function applyStageTransform() {
   previewStage.style.transform = `scale(${state.stageScale})`;
   zoomResetBtn.textContent = Math.round(state.stageScale * 100) + '%';
@@ -1133,7 +1078,6 @@ zoomInBtn.addEventListener('click', () => zoomByButton(1.25));
 zoomOutBtn.addEventListener('click', () => zoomByButton(1 / 1.25));
 zoomResetBtn.addEventListener('click', () => { state.stageScale = 1; applyStageTransform(); });
 
-/* ---- 9.5 预览背景 ---- */
 function setPreviewBg(bg) {
   state.previewBg = bg;
   previewWrap.className = 'preview-wrap bg-' + bg;
@@ -1142,9 +1086,6 @@ function setPreviewBg(bg) {
 }
 bgBtns.forEach(btn => { btn.addEventListener('click', () => setPreviewBg(btn.dataset.bg)); });
 
-/* =========================================================
- * 10. 自动换行 / 自动预览 / 格式化 / 清空
- * ========================================================= */
 function updateWrapLabel() {
   if (state.wrapEnabled) btnWrapToggle.innerHTML = '自动换行 <span class="wrap-check">✓</span>';
   else btnWrapToggle.textContent = '自动换行';
@@ -1200,9 +1141,6 @@ btnAutoPreviewToggle.addEventListener('click', () => { setAutoPreview(!state.aut
 btnFormat.addEventListener('click', () => { closeAllMenus(); formatCode(); });
 btnClearCode.addEventListener('click', () => { closeAllMenus(); clearCode(); });
 
-/* =========================================================
- * 11. 分屏布局（splitter 拖动 / 双击恢复默认）
- * ========================================================= */
 let splitDragging = false, splitMoved = false;
 let splitStartY = 0, splitStartH = 0;
 let lastDownTime = 0, lastDownY = 0;
@@ -1275,7 +1213,6 @@ splitterEl.addEventListener('pointermove', onSplitMove);
 splitterEl.addEventListener('pointerup', onSplitUp);
 splitterEl.addEventListener('pointercancel', onSplitUp);
 
-// 移动端手势 / 触摸 / 双击防护
 ['gesturestart', 'gesturechange', 'gestureend'].forEach(evt => { document.addEventListener(evt, e => e.preventDefault(), { passive: false }); });
 document.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
 
@@ -1295,9 +1232,6 @@ function installDoubleTapGuard(el, opts) {
 }
 installDoubleTapGuard(splitterEl, { touch: true });
 
-/* =========================================================
- * 12. 菜单管理（打开 / 关闭 / 全局点击）
- * ========================================================= */
 function closeAllMenus() {
   menuRight.hidden = true; menuLeft.hidden = true; previewMenu.hidden = true;
   if (menuAssets) menuAssets.hidden = true;
@@ -1344,9 +1278,6 @@ document.addEventListener('pointerdown', e => {
   if (anyOpen) blurActiveElement();
 });
 
-/* =========================================================
- * 13. 引擎切换（p5.js / three.js）
- * ========================================================= */
 function updateSwitchEngineLabel() {
   if (!btnSwitchEngine) return;
   btnSwitchEngine.textContent = state.engine === 'p5' ? '切换 three.js' : '切换 p5.js';
@@ -1380,9 +1311,6 @@ if (btnSwitchEngine) {
   btnSwitchEngine.addEventListener('click', () => { closeAllMenus(); switchEngine(); });
 }
 
-/* =========================================================
- * 14. 草稿 / 持久化
- * ========================================================= */
 function draftKey(engine) { return 'p5-editor.draft.' + (engine || state.engine) + '.v2'; }
 function saveDraft() {
   try { localStorage.setItem(draftKey(), JSON.stringify({ code: state.editor ? state.editor.getValue() : '' })); } catch (_) {}
@@ -1406,9 +1334,6 @@ function migrateDraftIfNeeded() {
   } catch (_) {}
 }
 
-/* =========================================================
- * 15. 文件保存：PNG / HTML / 录制 MP4
- * ========================================================= */
 function dataURLToBlob(dataURL) {
   const parts = dataURL.split(',');
   const m = parts[0].match(/:(.*?);/);
@@ -1532,9 +1457,6 @@ btnDiscardRecord.addEventListener('click', (e) => {
   state.pendingRecord = null; updateRecordButton(); closeAllMenus();
 });
 
-/* =========================================================
- * 16. AI 面板：打开关闭 / 图片附件栏 / 模型列表
- * ========================================================= */
 function openAIPanel() {
   aiPane.hidden = false;
   if (state.cmWrapper) state.cmWrapper.style.display = 'none';
@@ -1652,9 +1574,6 @@ aiInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendAIMessage(); }
 });
 
-/* =========================================================
- * 17. AI 配置 / 模型设置弹窗
- * ========================================================= */
 function loadAIConfig() {
   try {
     const raw = localStorage.getItem(AI_STORE_KEY);
@@ -1775,9 +1694,6 @@ aiModalTest.addEventListener('click', testAIConnection);
 aiModalEndpoint.addEventListener('input', updateTestBtnState);
 aiModalApiKey.addEventListener('input', updateTestBtnState);
 
-/* =========================================================
- * 18. 错误修复弹窗
- * ========================================================= */
 errorModalCancel.addEventListener('click', () => {
   errorModal.hidden = true;
   state.pendingError = null;
@@ -1825,9 +1741,6 @@ ${ambiguousHint}${engineHint}请修复错误并返回**完整可运行的 ${lang
   sendAIMessage(prompt);
 });
 
-/* =========================================================
- * 19. AI 消息渲染 / 历史裁剪
- * ========================================================= */
 function appendAIMsg(role, text) {
   const div = document.createElement('div');
   div.className = 'ai-msg ai-msg--' + role;
@@ -1886,9 +1799,6 @@ function trimAiHistory() {
   }
 }
 
-/* =========================================================
- * 20. AI 图片分析工具（给 LLM 用）
- * ========================================================= */
 function extractCodeFromText(text) {
   if (!text) return '';
   const fence = text.match(/```(?:js|javascript)?\s*([\s\S]*?)```/i);
@@ -1954,9 +1864,6 @@ async function toolGetImageColors(args) {
   return { ok: true, data: result };
 }
 
-/* =========================================================
- * 21. AI 系统提示词 / 工具定义 / 图片清单
- * ========================================================= */
 function getP5SystemPrompt(useTools) {
   const base = `你是 p5.js 专家。根据用户描述生成可直接运行的 p5.js 代码。
 
@@ -1985,7 +1892,6 @@ function getP5SystemPrompt(useTools) {
 6. 直接回复代码，用 \`\`\`js 代码块包裹，不要加多余解释。`;
 }
 
-// 【本次变更】规则 2 增加 loader 列表；规则 6 增加模型加载模板
 function getThreeSystemPrompt(useTools) {
   const base = `你是 three.js 专家。根据用户描述生成可直接运行的 three.js 代码。
 
@@ -2040,7 +1946,6 @@ function getSystemPrompt(useTools, engine) {
   return engine === 'three' ? getThreeSystemPrompt(useTools) : getP5SystemPrompt(useTools);
 }
 
-// 【本次变更】three 引擎 + 有模型资源时，额外提示 loader 映射
 function buildImageManifest(useVision, attached, engine) {
   engine = engine || state.engine;
   if (state.uploadedImages.length === 0 && state.importedAssets.length === 0) return '';
@@ -2152,9 +2057,6 @@ function buildAITools(engine) {
   ];
 }
 
-/* =========================================================
- * 22. AI 对话流程：API 调用 / 工具循环 / 发送消息
- * ========================================================= */
 async function callChatAPI(conf, messages, withTools) {
   const body = { model: conf.model, messages, temperature: 0.7 };
   if (withTools) { body.tools = buildAITools(state.engine); body.tool_choice = 'auto'; }
@@ -2377,9 +2279,6 @@ async function sendAIMessage(customPrompt) {
   updateAIImageBar();
 }
 
-/* =========================================================
- * 23. 全局事件：快捷键 / iframe message / resize
- * ========================================================= */
 btnReset.addEventListener('click', () => {
   closeAllMenus();
   if (state.isRecording) { showToast('录制中，无法重置'); return; }
@@ -2437,9 +2336,7 @@ window.addEventListener('message', e => {
 
 window.addEventListener('resize', () => { closeAllMenus(); });
 
-/* =========================================================
- * 24. 初始化
- * ========================================================= */
+
 async function initImages() {
   const saved = await loadImagesFromDB();
   if (saved && saved.length) {
