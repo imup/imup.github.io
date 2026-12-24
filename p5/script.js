@@ -1,8 +1,11 @@
 (function () {
 'use strict';
 
+/* =========================================================
+ * 1. 常量：CDN / localStorage Key / 配置
+ * ========================================================= */
 const P5_CDN = 'https://cdn.jsdelivr.net/npm/p5@1.11.3/lib/p5.min.js';
-const DRAFT_KEY = 'p5-editor.draft.v2';
+
 const SPLIT_KEY = 'p5-editor.split.v1';
 const BG_KEY = 'p5-editor.bg.v1';
 const WRAP_KEY = 'p5-editor.wrap.v1';
@@ -14,6 +17,9 @@ const IMG_DB_VERSION = 1;
 const IMG_ATTACH_LIMIT = 5;
 const AI_REQUEST_TIMEOUT_MS = 60000;
 
+/* =========================================================
+ * 2. DOM 引用
+ * ========================================================= */
 const $ = id => document.getElementById(id);
 const appEl = $('app');
 const previewWrap = $('previewWrap');
@@ -79,35 +85,58 @@ const errorModalCancel = $('errorModalCancel');
 const errorModalFix = $('errorModalFix');
 const bgBtns = Array.from(document.querySelectorAll('.bg-btn'));
 
+/* =========================================================
+ * 3. 全局状态
+ * ========================================================= */
 const state = {
+  // 编辑器
   editor: null,
   cmWrapper: null,
+  lastEditorVisible: true,
+
+  // 预览 / 渲染
   renderTimer: null,
   inputTimer: 0,
-  toastTimer: null,
   stageScale: 1,
-  splitRatio: 0.8,
-  lastEditorVisible: true,
   previewBg: 'checker',
   wrapEnabled: false,
   autoPreviewEnabled: true,
+
+  // 录制
   isRecording: false,
   pendingRecord: null,
+
+  // 图片
   uploadedImages: [],
   imgSeq: 0,
+  imageJSONCache: { key: '', json: '{}' },
+  dbPromise: null,
+
+  // 资源
   importedAssets: [],
   assetSeq: 0,
-  imageJSONCache: { key: '', json: '{}' },
+
+  // 分屏
+  splitRatio: 0.8,
+
+  // 错误处理
   isManualRun: false,
   pendingError: null,
+
+  // 提示
+  toastTimer: null,
+
+  // AI
   aiConfig: { configs: {}, current: null },
   aiHistory: [],
   aiSending: false,
   editingAIModelId: null,
-  modalTestAbort: null,
-  dbPromise: null
+  modalTestAbort: null
 };
 
+/* =========================================================
+ * 4. 图标 / 预设
+ * ========================================================= */
 const ICON_AI = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3L13.8 9.2L20 11L13.8 12.8L12 19L10.2 12.8L4 11L10.2 9.2L12 3Z" fill="currentColor"/></svg>`;
 const ICON_CODE = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9.4 16.6L4.8 12l4.6-4.6L8 6l-6 6 6 6 1.4-1.4zm5.2 0l4.6-4.6-4.6-4.6L16 6l6 6-6 6-1.4-1.4z" fill="currentColor"/></svg>`;
 
@@ -118,81 +147,9 @@ const AI_PRESETS = {
   custom:   { label: '自定义',   endpoint: '', model: '', tools: false, vision: false }
 };
 
-const AI_TOOLS = [
-  {
-    type: 'function',
-    function: {
-      name: 'write_p5_code',
-      description: '生成完整的 p5.js 代码。编辑器为空白或模板时自动应用到编辑器；编辑器非空时只显示"应用到编辑器"按钮由用户确认，除非 mode="replace" 强制替换。适用于：从零开始写、要求完全重写、代码改动超过 70% 时。',
-      parameters: {
-        type: 'object',
-        properties: {
-          code: { type: 'string', description: '完整 p5.js 代码，不要用 markdown 包裹' },
-          explanation: { type: 'string', description: '一两句话说明实现效果' },
-          mode: { type: 'string', enum: ['preview', 'replace'], description: '应用模式：preview=用户确认后应用（默认），replace=直接替换编辑器内容' },
-          required_images: { type: 'array', items: { type: 'string' }, description: '代码中引用的图片名，无图片则空数组' }
-        },
-        required: ['code', 'explanation']
-      }
-    }
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'append_code',
-      description: '在编辑器现有内容末尾追加代码。适用于：用户明确说“追加”“再加一段”“在末尾添加”时。',
-      parameters: {
-        type: 'object',
-        properties: {
-          code: { type: 'string', description: '要追加的 p5.js 代码片段，不要用 markdown 包裹' }
-        },
-        required: ['code']
-      }
-    }
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'replace_selection',
-      description: '替换编辑器当前选中的文本。适用于：用户要求局部修改，或修复错误时。',
-      parameters: {
-        type: 'object',
-        properties: {
-          code: { type: 'string', description: '替换后的 p5.js 代码片段，不要用 markdown 包裹' }
-        },
-        required: ['code']
-      }
-    }
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'get_image_meta',
-      description: '获取已上传图片的精确像素尺寸和宽高比。需要按图片比例创建画布时调用。',
-      parameters: {
-        type: 'object',
-        properties: {
-          names: { type: 'array', items: { type: 'string' }, description: '图片名列表；空数组表示所有已附件图片' }
-        }
-      }
-    }
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'get_image_colors',
-      description: '提取图片的主色调色板。需要根据图片配色生成代码时调用。',
-      parameters: {
-        type: 'object',
-        properties: {
-          names: { type: 'array', items: { type: 'string' }, description: '图片名列表；空数组表示所有已附件图片' },
-          count: { type: 'integer', description: '色板颜色数量，默认 5，最多 8' }
-        }
-      }
-    }
-  }
-];
-
+/* =========================================================
+ * 5. 通用工具函数
+ * ========================================================= */
 function showToast(msg, isError) {
   toastEl.textContent = msg;
   toastEl.classList.add('is-show');
@@ -230,6 +187,11 @@ function escapeRegExp(s) {
 function escapeScriptClose(str) {
   return String(str).replace(/<\/script/gi, '<\\/script');
 }
+function safeParseJSON(s) { try { return JSON.parse(s); } catch (_) { return {}; } }
+
+/* =========================================================
+ * 6. 模板：p5.js
+ * ========================================================= */
 function buildTemplate() {
   return `let img;
 
@@ -256,6 +218,11 @@ function draw() {
 `;
 }
 
+/* =========================================================
+ * 7. 图片管理
+ * ========================================================= */
+
+/* ---- 7.1 文件名清洗 ---- */
 function sanitizeImageName(originalName, existingNames) {
   const dotIdx = originalName.lastIndexOf('.');
   const rawExt = dotIdx >= 0 ? originalName.slice(dotIdx).toLowerCase() : '';
@@ -272,20 +239,29 @@ function sanitizeImageName(originalName, existingNames) {
   do { state.imgSeq++; candidate = 'img_' + state.imgSeq + ext; } while (existingNames.has(candidate));
   return candidate;
 }
-function sanitizeAssetName(originalName, existingNames) {
-  const dotIdx = originalName.lastIndexOf('.');
-  const ext = dotIdx >= 0 ? originalName.slice(dotIdx).toLowerCase() : '';
-  const base = originalName.slice(0, dotIdx >= 0 ? dotIdx : originalName.length);
-  if (/^[A-Za-z0-9_-]+$/.test(base) && base.length > 0) {
-    let name = base + ext;
+function sanitizeRename(raw, currentName) {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return currentName;
+  const curDot = currentName.lastIndexOf('.');
+  const curExt = curDot >= 0 ? currentName.slice(curDot).toLowerCase() : '.png';
+  const dotIdx = trimmed.lastIndexOf('.');
+  const rawExt = dotIdx >= 0 ? trimmed.slice(dotIdx).toLowerCase() : '';
+  const allowedExt = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp'];
+  const ext = allowedExt.includes(rawExt) ? rawExt : curExt;
+  const base = trimmed.slice(0, dotIdx >= 0 ? dotIdx : trimmed.length);
+  const safeBase = base.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60);
+  if (!safeBase) { state.imgSeq++; return 'img_' + state.imgSeq + ext; }
+  let candidate = safeBase + ext;
+  const existing = new Set(state.uploadedImages.filter(i => i.name !== currentName).map(i => i.name));
+  if (existing.has(candidate)) {
     let i = 1;
-    while (existingNames.has(name)) { name = base + '(' + i + ')' + ext; i++; }
-    return name;
+    while (existing.has(safeBase + '(' + i + ')' + ext)) i++;
+    candidate = safeBase + '(' + i + ')' + ext;
   }
-  let candidate;
-  do { state.assetSeq++; candidate = 'res_' + state.assetSeq + ext; } while (existingNames.has(candidate));
   return candidate;
 }
+
+/* ---- 7.2 图片压缩（DataURL） ---- */
 function compressImage(file) {
   return new Promise((resolve, reject) => {
     if (!file.type || !file.type.startsWith('image/')) { reject(new Error('不是图片文件')); return; }
@@ -324,6 +300,7 @@ function compressImage(file) {
   });
 }
 
+/* ---- 7.3 IndexedDB 持久化 ---- */
 function openImageDB() {
   if (state.dbPromise) return state.dbPromise;
   state.dbPromise = new Promise((resolve, reject) => {
@@ -349,7 +326,6 @@ async function loadImagesFromDB() {
     });
   } catch (_) { return []; }
 }
-
 async function saveImagesToDB(removedNames = []) {
   try {
     const db = await openImageDB();
@@ -369,6 +345,7 @@ async function saveImagesToDB(removedNames = []) {
   } catch (_) {}
 }
 
+/* ---- 7.4 图片列表渲染 / 长按改名 ---- */
 function renderImageList() {
   if (state.uploadedImages.length === 0) { imgList.hidden = true; imgList.innerHTML = ''; return; }
   imgList.hidden = false; imgList.innerHTML = '';
@@ -402,7 +379,6 @@ function renderImageList() {
     imgList.appendChild(item);
   });
 }
-
 function attachRenameHandlers(item, nameEl, img) {
   let lpTimer = null, lpTriggered = false, pendingFocusInput = null;
   const startRename = () => {
@@ -447,28 +423,7 @@ function attachRenameHandlers(item, nameEl, img) {
   nameEl.addEventListener('contextmenu', (e) => e.preventDefault());
 }
 
-function sanitizeRename(raw, currentName) {
-  const trimmed = String(raw || '').trim();
-  if (!trimmed) return currentName;
-  const curDot = currentName.lastIndexOf('.');
-  const curExt = curDot >= 0 ? currentName.slice(curDot).toLowerCase() : '.png';
-  const dotIdx = trimmed.lastIndexOf('.');
-  const rawExt = dotIdx >= 0 ? trimmed.slice(dotIdx).toLowerCase() : '';
-  const allowedExt = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp'];
-  const ext = allowedExt.includes(rawExt) ? rawExt : curExt;
-  const base = trimmed.slice(0, dotIdx >= 0 ? dotIdx : trimmed.length);
-  const safeBase = base.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60);
-  if (!safeBase) { state.imgSeq++; return 'img_' + state.imgSeq + ext; }
-  let candidate = safeBase + ext;
-  const existing = new Set(state.uploadedImages.filter(i => i.name !== currentName).map(i => i.name));
-  if (existing.has(candidate)) {
-    let i = 1;
-    while (existing.has(safeBase + '(' + i + ')' + ext)) i++;
-    candidate = safeBase + '(' + i + ')' + ext;
-  }
-  return candidate;
-}
-
+/* ---- 7.5 图片操作：重命名 / 选择 / 删除 ---- */
 async function doRenameImage(oldName, newName) {
   const img = state.uploadedImages.find(i => i.name === oldName);
   if (!img) return;
@@ -495,7 +450,6 @@ async function doRenameImage(oldName, newName) {
   state.imageJSONCache = { key: '', json: '{}' };
   renderImageList(); schedulePreview(); updateAIImageBar();
 }
-
 function toggleImage(name) {
   const img = state.uploadedImages.find(i => i.name === name);
   if (!img) return;
@@ -512,6 +466,7 @@ function deleteImage(name) {
   renderImageList(); saveImagesToDB([name]); schedulePreview(); updateAIImageBar();
 }
 
+/* ---- 7.6 图片上传 ---- */
 btnUploadImage.addEventListener('click', () => { imageInput.value = ''; imageInput.click(); });
 imageInput.addEventListener('change', async (e) => {
   const files = Array.from(e.target.files || []);
@@ -534,6 +489,7 @@ imageInput.addEventListener('change', async (e) => {
   renderImageList(); saveImagesToDB(); schedulePreview(); updateAIImageBar();
 });
 
+/* ---- 7.7 图片数据序列化（给 iframe 注入） ---- */
 function getImageDataJSON() {
   const keyParts = [];
   state.uploadedImages.forEach(img => {
@@ -554,12 +510,29 @@ function getImageDataJSON() {
   return json;
 }
 
+/* =========================================================
+ * 8. 资源管理（音频 / 视频 / 字体 / 数据）
+ * ========================================================= */
 function getAssetType(ext) {
   ext = ext.toLowerCase();
   if (['.mp3', '.wav', '.ogg', '.m4a'].includes(ext)) return 'audio';
   if (['.mp4', '.webm', '.mov'].includes(ext)) return 'video';
   if (['.ttf', '.otf', '.woff', '.woff2'].includes(ext)) return 'font';
   return 'data';
+}
+function sanitizeAssetName(originalName, existingNames) {
+  const dotIdx = originalName.lastIndexOf('.');
+  const ext = dotIdx >= 0 ? originalName.slice(dotIdx).toLowerCase() : '';
+  const base = originalName.slice(0, dotIdx >= 0 ? dotIdx : originalName.length);
+  if (/^[A-Za-z0-9_-]+$/.test(base) && base.length > 0) {
+    let name = base + ext;
+    let i = 1;
+    while (existingNames.has(name)) { name = base + '(' + i + ')' + ext; i++; }
+    return name;
+  }
+  let candidate;
+  do { state.assetSeq++; candidate = 'res_' + state.assetSeq + ext; } while (existingNames.has(candidate));
+  return candidate;
 }
 
 function renderAssetList() {
@@ -630,7 +603,12 @@ btnImportUrlAsset.addEventListener('click', () => {
   } catch (_) { showToast('URL 格式无效'); }
 });
 
-function buildExportHTML(userCode) {
+/* =========================================================
+ * 9. 预览 / 运行 / 缩放 / 背景
+ * ========================================================= */
+
+/* ---- 9.1 HTML 构建：导出（替换资源路径为相对路径） ---- */
+function replaceExportResourcePaths(userCode) {
   let exportCode = userCode;
   state.uploadedImages.forEach(img => {
     const safeName = './' + encodeURIComponent(img.name);
@@ -642,6 +620,10 @@ function buildExportHTML(userCode) {
     const re = new RegExp(`(?:src|resourceUrl)\\s*\\[\\s*['"]${escapeRegExp(asset.name)}['"]\\s*\\]`, 'g');
     exportCode = exportCode.replace(re, `'${safeName}'`);
   });
+  return exportCode;
+}
+
+function buildP5ExportHTML(exportCode) {
   return `<!DOCTYPE html>
 <html>
 <head>
@@ -659,12 +641,15 @@ ${escapeScriptClose(exportCode)}
 </html>`;
 }
 
-function buildRuntimeHTML(userCode, isExport = false) {
-  if (isExport) return buildExportHTML(userCode);
+function buildExportHTML(userCode) {
+  const exportCode = replaceExportResourcePaths(userCode);
+  return buildP5ExportHTML(exportCode);
+}
 
+/* ---- 9.2 HTML 构建：运行时（注入 imageUrl / src / 录制器 / 错误上报） ---- */
+function buildP5RuntimeHTML(userCode) {
   const userCodeJSON = escapeScriptClose(JSON.stringify(userCode));
   const imageDataJSON = getImageDataJSON();
-
   const assetsMap = {};
   state.importedAssets.forEach(asset => { assetsMap[asset.name] = asset.url; });
   const resJSON = escapeScriptClose(JSON.stringify(assetsMap));
@@ -690,7 +675,8 @@ window.addEventListener('error', function (e) {
 window.addEventListener('unhandledrejection', function (e) {
   try { parent.postMessage({ type: 'code-error', message: 'Promise: ' + (e.reason && e.reason.message ? e.reason.message : String(e.reason)) }, '*'); } catch (_) {}
 });
-
+<\/script>
+<script>
 (function () {
   var _images = ${imageDataJSON};
   var _resources = ${resJSON};
@@ -807,19 +793,10 @@ window.addEventListener('unhandledrejection', function (e) {
   var __userCode = ${userCodeJSON};
   var __blob = new Blob([__userCode], { type: 'text/javascript' });
   var __url = URL.createObjectURL(__blob);
-  var __script = document.createElement('script');
-  __script.src = __url;
-  __script.onerror = function () {
-    try {
-      parent.postMessage({
-        type: 'code-error',
-        message: '用户代码加载失败（可能是语法错误或网络异常）',
-        lineno: 0,
-        colno: 0
-      }, '*');
-    } catch (_) {}
-  };
-  document.head.appendChild(__script);
+  // document.write + 外部 script：解析器阻塞等待加载执行完成（规范行为）
+  // - 无 createElement+appendChild 异步加载导致的中间空白帧（"闪两次"消失）
+  // - blob URL 有明确源标记，window.error 的 e.message / e.lineno 完整准确
+  document.write('<' + 'script src="' + __url + '"><' + '/script>');
   setTimeout(function () { try { URL.revokeObjectURL(__url); } catch (_) {} }, 10000);
 })();
 <\/script>
@@ -869,10 +846,16 @@ document.addEventListener('dblclick', function (e) { e.preventDefault(); }, { pa
 </html>`;
 }
 
+function buildRuntimeHTML(userCode, isExport = false) {
+  if (isExport) return buildExportHTML(userCode);
+  return buildP5RuntimeHTML(userCode);
+}
+
+/* ---- 9.3 预览控制 ---- */
 function updatePreview(manual = false) {
   state.isManualRun = manual;
   const code = state.editor ? state.editor.getValue() : buildTemplate();
-  previewEl.srcdoc = buildRuntimeHTML(code);
+  previewEl.srcdoc = buildRuntimeHTML(code, false);
 }
 function schedulePreview() {
   if (state.isRecording || !state.autoPreviewEnabled) return;
@@ -890,6 +873,13 @@ function runCode() {
   btnRun.classList.add('spinning');
   setTimeout(() => btnRun.classList.remove('spinning'), 520);
 }
+function postToIframe(type) {
+  try {
+    if (previewEl.contentWindow) previewEl.contentWindow.postMessage({ type }, '*');
+  } catch (_) {}
+}
+
+/* ---- 9.4 缩放 ---- */
 function applyStageTransform() {
   previewStage.style.transform = `scale(${state.stageScale})`;
   zoomResetBtn.textContent = Math.round(state.stageScale * 100) + '%';
@@ -900,18 +890,22 @@ function zoomByButton(factor) {
   state.stageScale = newScale;
   applyStageTransform();
 }
+zoomInBtn.addEventListener('click', () => zoomByButton(1.25));
+zoomOutBtn.addEventListener('click', () => zoomByButton(1 / 1.25));
+zoomResetBtn.addEventListener('click', () => { state.stageScale = 1; applyStageTransform(); });
+
+/* ---- 9.5 预览背景 ---- */
 function setPreviewBg(bg) {
   state.previewBg = bg;
   previewWrap.className = 'preview-wrap bg-' + bg;
   bgBtns.forEach(b => b.classList.toggle('is-active', b.dataset.bg === bg));
   try { localStorage.setItem(BG_KEY, bg); } catch (_) {}
 }
-function postToIframe(type) {
-  try {
-    if (previewEl.contentWindow) previewEl.contentWindow.postMessage({ type }, '*');
-  } catch (_) {}
-}
+bgBtns.forEach(btn => { btn.addEventListener('click', () => setPreviewBg(btn.dataset.bg)); });
 
+/* =========================================================
+ * 10. 自动换行 / 自动预览 / 格式化 / 清空
+ * ========================================================= */
 function updateWrapLabel() {
   if (state.wrapEnabled) btnWrapToggle.innerHTML = '自动换行 <span class="wrap-check">✓</span>';
   else btnWrapToggle.textContent = '自动换行';
@@ -962,7 +956,175 @@ function clearCode() {
   const lastCh = state.editor.getLine(lastLine).length;
   state.editor.replaceRange('', { line: 0, ch: 0 }, { line: lastLine, ch: lastCh });
 }
+btnWrapToggle.addEventListener('click', () => { setWrap(!state.wrapEnabled); closeAllMenus(); });
+btnAutoPreviewToggle.addEventListener('click', () => { setAutoPreview(!state.autoPreviewEnabled); closeAllMenus(); });
+btnFormat.addEventListener('click', () => { closeAllMenus(); formatCode(); });
+btnClearCode.addEventListener('click', () => { closeAllMenus(); clearCode(); });
 
+/* =========================================================
+ * 11. 分屏布局（splitter 拖动 / 双击恢复默认）
+ * ========================================================= */
+let splitDragging = false, splitMoved = false;
+let splitStartY = 0, splitStartH = 0;
+let lastDownTime = 0, lastDownY = 0;
+const DBLCLICK_MS = 350, DBLCLICK_DIST = 10;
+
+function applySplit() {
+  const EPS = 0.0001;
+  const dragging = splitDragging;
+  const previewHidden = !dragging && state.splitRatio <= EPS;
+  const editorHidden = !dragging && state.splitRatio >= 1 - EPS;
+  if (previewHidden) {
+    previewWrap.style.flex = '0 0 0px'; previewWrap.style.minHeight = '0';
+    editorWrap.style.flex = '1 1 0'; editorWrap.style.minHeight = '100px'; editorWrap.style.overflow = '';
+  } else if (editorHidden) {
+    previewWrap.style.flex = '1 1 0'; previewWrap.style.minHeight = '80px';
+    editorWrap.style.flex = '0 0 0px'; editorWrap.style.minHeight = '0'; editorWrap.style.overflow = 'hidden';
+  } else {
+    const minP = dragging ? 0 : 80; const minE = dragging ? 0 : 100;
+    previewWrap.style.flex = (state.splitRatio * 100) + ' 1 0'; previewWrap.style.minHeight = minP + 'px';
+    editorWrap.style.flex = ((1 - state.splitRatio) * 100) + ' 1 0'; editorWrap.style.minHeight = minE + 'px'; editorWrap.style.overflow = '';
+  }
+  const visible = !editorHidden;
+  if (state.editor && visible !== state.lastEditorVisible) {
+    state.lastEditorVisible = visible;
+    if (visible) requestAnimationFrame(() => { try { state.editor.refresh(); } catch (_) {} });
+  }
+  if (!dragging) { try { localStorage.setItem(SPLIT_KEY, String(state.splitRatio)); } catch (_) {} }
+}
+function refreshEditorSoon() { if (state.editor) requestAnimationFrame(() => { try { state.editor.refresh(); } catch (_) {} }); }
+
+function onSplitDown(e) {
+  if (e.target.closest('.tool-btn, .menu, .menu__item')) return;
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  const now = Date.now();
+  if (now - lastDownTime < DBLCLICK_MS && Math.abs(e.clientY - lastDownY) < DBLCLICK_DIST) {
+    lastDownTime = 0; lastDownY = 0; splitDragging = false; state.splitRatio = 0.8; applySplit(); refreshEditorSoon(); return;
+  }
+  lastDownTime = now; lastDownY = e.clientY;
+  splitDragging = true; splitMoved = false; splitStartY = e.clientY;
+  splitStartH = previewWrap.getBoundingClientRect().height;
+  try { splitterEl.setPointerCapture(e.pointerId); } catch (_) {}
+  document.body.style.cursor = 'ns-resize'; document.body.style.userSelect = 'none';
+}
+function onSplitMove(e) {
+  if (!splitDragging) return;
+  const dy = e.clientY - splitStartY;
+  if (!splitMoved && Math.abs(dy) < 3) return;
+  splitMoved = true;
+  const appRect = appEl.getBoundingClientRect();
+  const splitterH = splitterEl.getBoundingClientRect().height;
+  const totalH = appRect.height - splitterH;
+  state.splitRatio = clamp((splitStartH + dy) / totalH, 0, 1);
+  applySplit();
+}
+function onSplitUp(e) {
+  if (!splitDragging) return;
+  splitDragging = false;
+  try { splitterEl.releasePointerCapture(e.pointerId); } catch (_) {}
+  document.body.style.cursor = ''; document.body.style.userSelect = '';
+  if (splitMoved) {
+    lastDownTime = 0; lastDownY = 0; splitMoved = false;
+    if (state.splitRatio <= 0.10) state.splitRatio = 0;
+    else if (state.splitRatio >= 0.90) state.splitRatio = 1;
+  }
+  applySplit();
+  if (splitMoved) refreshEditorSoon();
+}
+splitterEl.addEventListener('pointerdown', onSplitDown);
+splitterEl.addEventListener('pointermove', onSplitMove);
+splitterEl.addEventListener('pointerup', onSplitUp);
+splitterEl.addEventListener('pointercancel', onSplitUp);
+
+// 移动端手势 / 触摸 / 双击防护
+['gesturestart', 'gesturechange', 'gestureend'].forEach(evt => { document.addEventListener(evt, e => e.preventDefault(), { passive: false }); });
+document.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+
+function installDoubleTapGuard(el, opts) {
+  opts = opts || {};
+  el.addEventListener('mousedown', e => { if (e.detail >= 2 && !e.target.closest('.tool-btn, .menu, .menu__item')) e.preventDefault(); });
+  el.addEventListener('dblclick', e => { e.preventDefault(); });
+  if (opts.touch) {
+    let lastEnd = 0;
+    el.addEventListener('touchend', e => {
+      if (e.target.closest('.tool-btn, .menu, .menu__item, .view-controls, .preview-menu-wrap, .zoom-btn, .zoom-label, .bg-btn')) return;
+      const now = Date.now();
+      if (now - lastEnd < 300) e.preventDefault();
+      lastEnd = now;
+    }, { passive: false });
+  }
+}
+installDoubleTapGuard(splitterEl, { touch: true });
+
+/* =========================================================
+ * 12. 菜单管理（打开 / 关闭 / 全局点击）
+ * ========================================================= */
+function closeAllMenus() {
+  menuRight.hidden = true; menuLeft.hidden = true; previewMenu.hidden = true;
+  if (menuAssets) menuAssets.hidden = true;
+  if (aiModelPopup) aiModelPopup.hidden = true;
+  btnMenuRight.setAttribute('aria-expanded', 'false');
+  btnMenuLeft.setAttribute('aria-expanded', 'false');
+  btnPreviewMenu.setAttribute('aria-expanded', 'false');
+  if (btnAssetsMenu) btnAssetsMenu.setAttribute('aria-expanded', 'false');
+}
+function openMenu(menu, btn) {
+  closeAllMenus();
+  menu.hidden = false;
+  menu.style.top = 'calc(100% + 6px)';
+  menu.style.bottom = 'auto';
+  menu.style.maxHeight = '';
+  menu.style.overflowY = '';
+  btn.setAttribute('aria-expanded', 'true');
+  const btnRect = btn.getBoundingClientRect();
+  const menuH = menu.offsetHeight;
+  const spaceBelow = window.innerHeight - btnRect.bottom;
+  if (spaceBelow < menuH + 12) {
+    menu.style.top = 'auto';
+    menu.style.bottom = 'calc(100% + 6px)';
+    const spaceAbove = btnRect.top;
+    if (spaceAbove < menuH + 12) {
+      menu.style.maxHeight = Math.max(spaceAbove - 12, 120) + 'px';
+      menu.style.overflowY = 'auto';
+    }
+  }
+}
+btnMenuRight.addEventListener('click', e => { e.stopPropagation(); if (menuRight.hidden) openMenu(menuRight, btnMenuRight); else closeAllMenus(); });
+btnMenuLeft.addEventListener('click', e => { e.stopPropagation(); if (menuLeft.hidden) openMenu(menuLeft, btnMenuLeft); else closeAllMenus(); });
+btnPreviewMenu.addEventListener('click', e => { e.stopPropagation(); if (previewMenu.hidden) openMenu(previewMenu, btnPreviewMenu); else closeAllMenus(); });
+
+document.addEventListener('pointerdown', e => {
+  if (e.target.closest('.ai-modal')) return;
+  if (e.target.closest('#btnAIModelPlus')) return;
+  if (e.target.closest('#aiModelPopup')) return;
+  if (e.target.closest('.menu, #btnMenuRight, #btnPreviewMenu, #btnMenuLeft, #btnAssetsMenu')) return;
+  const anyOpen = !menuRight.hidden || !previewMenu.hidden || !menuLeft.hidden || !menuAssets.hidden || (aiModelPopup && !aiModelPopup.hidden);
+  closeAllMenus();
+  if (e.target.closest('#previewWrap') && !e.target.closest('.preview-menu-wrap, .view-controls')) { blurActiveElement(); return; }
+  if (!aiPane.hidden && e.target.closest('.ai-pane') && !e.target.closest('.ai-input-row, .ai-result')) { blurActiveElement(); return; }
+  if (anyOpen) blurActiveElement();
+});
+
+/* =========================================================
+ * 13. 草稿 / 持久化
+ * ========================================================= */
+function draftKey() { return 'p5-editor.draft.p5.v2'; }
+function saveDraft() {
+  try { localStorage.setItem(draftKey(), JSON.stringify({ code: state.editor ? state.editor.getValue() : '' })); } catch (_) {}
+}
+function loadDraft() {
+  try {
+    const s = localStorage.getItem(draftKey());
+    if (!s) return null;
+    const d = JSON.parse(s);
+    if (d && typeof d.code === 'string') return d.code;
+  } catch (_) {}
+  return null;
+}
+
+/* =========================================================
+ * 14. 文件保存：PNG / HTML / 录制 MP4
+ * ========================================================= */
 function dataURLToBlob(dataURL) {
   const parts = dataURL.split(',');
   const m = parts[0].match(/:(.*?);/);
@@ -1014,7 +1176,6 @@ function capturePNG() {
     else showToast('保存 PNG 失败：' + (err && err.message || '未知错误'));
   }
 }
-function legacyDownload(blob, filename) { fallbackDownloadBlob(blob, filename); }
 function guessMime(filename, fallback) {
   const ext = String(filename).split('.').pop().toLowerCase();
   const map = { html: 'text/html', htm: 'text/html', mp4: 'video/mp4', webm: 'video/webm', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg' };
@@ -1031,12 +1192,12 @@ function shareOrDownload(blob, filename, onDone) {
       .then(() => { onDone && onDone('shared'); })
       .catch(err => {
         if (err && err.name === 'AbortError') { onDone && onDone('cancelled'); return; }
-        try { legacyDownload(blob, filename); onDone && onDone('downloaded'); }
+        try { fallbackDownloadBlob(blob, filename); onDone && onDone('downloaded'); }
         catch (_) { onDone && onDone('failed', err); }
       });
     return;
   }
-  legacyDownload(blob, filename);
+  fallbackDownloadBlob(blob, filename);
   onDone && onDone('downloaded');
 }
 function saveHTML() {
@@ -1078,174 +1239,18 @@ function handleRecordClick() {
   }
   postToIframe('record-start');
 }
-
-function closeAllMenus() {
-  menuRight.hidden = true; menuLeft.hidden = true; previewMenu.hidden = true;
-  if (menuAssets) menuAssets.hidden = true;
-  if (aiModelPopup) aiModelPopup.hidden = true;
-  btnMenuRight.setAttribute('aria-expanded', 'false');
-  btnMenuLeft.setAttribute('aria-expanded', 'false');
-  btnPreviewMenu.setAttribute('aria-expanded', 'false');
-  if (btnAssetsMenu) btnAssetsMenu.setAttribute('aria-expanded', 'false');
-}
-function openMenu(menu, btn) {
-  closeAllMenus();
-  menu.hidden = false;
-  menu.style.top = 'calc(100% + 6px)';
-  menu.style.bottom = 'auto';
-  menu.style.maxHeight = '';
-  menu.style.overflowY = '';
-  btn.setAttribute('aria-expanded', 'true');
-  const btnRect = btn.getBoundingClientRect();
-  const menuH = menu.offsetHeight;
-  const spaceBelow = window.innerHeight - btnRect.bottom;
-  if (spaceBelow < menuH + 12) {
-    menu.style.top = 'auto';
-    menu.style.bottom = 'calc(100% + 6px)';
-    const spaceAbove = btnRect.top;
-    if (spaceAbove < menuH + 12) {
-      menu.style.maxHeight = Math.max(spaceAbove - 12, 120) + 'px';
-      menu.style.overflowY = 'auto';
-    }
-  }
-}
-btnMenuRight.addEventListener('click', e => { e.stopPropagation(); if (menuRight.hidden) openMenu(menuRight, btnMenuRight); else closeAllMenus(); });
-btnMenuLeft.addEventListener('click', e => { e.stopPropagation(); if (menuLeft.hidden) openMenu(menuLeft, btnMenuLeft); else closeAllMenus(); });
-btnPreviewMenu.addEventListener('click', e => { e.stopPropagation(); if (previewMenu.hidden) openMenu(previewMenu, btnPreviewMenu); else closeAllMenus(); });
-
-document.addEventListener('pointerdown', e => {
-  if (e.target.closest('.ai-modal')) return;
-  if (e.target.closest('#btnAIModelPlus')) return;
-  if (e.target.closest('#aiModelPopup')) return;
-  if (e.target.closest('.menu, #btnMenuRight, #btnPreviewMenu, #btnMenuLeft, #btnAssetsMenu')) return;
-  const anyOpen = !menuRight.hidden || !previewMenu.hidden || !menuLeft.hidden || !menuAssets.hidden || (aiModelPopup && !aiModelPopup.hidden);
-  closeAllMenus();
-  if (e.target.closest('#previewWrap') && !e.target.closest('.preview-menu-wrap, .view-controls')) { blurActiveElement(); return; }
-  if (!aiPane.hidden && e.target.closest('.ai-pane') && !e.target.closest('.ai-input-row, .ai-result')) { blurActiveElement(); return; }
-  if (anyOpen) blurActiveElement();
+btnSave.addEventListener('click', () => { closeAllMenus(); saveHTML(); });
+btnSavePNG.addEventListener('click', () => { closeAllMenus(); capturePNG(); });
+btnRecordMP4.addEventListener('click', () => { closeAllMenus(); handleRecordClick(); });
+btnDiscardRecord.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (!state.pendingRecord) return;
+  state.pendingRecord = null; updateRecordButton(); closeAllMenus();
 });
 
-function applySplit() {
-  const EPS = 0.0001;
-  const dragging = splitDragging;
-  const previewHidden = !dragging && state.splitRatio <= EPS;
-  const editorHidden = !dragging && state.splitRatio >= 1 - EPS;
-  if (previewHidden) {
-    previewWrap.style.flex = '0 0 0px'; previewWrap.style.minHeight = '0';
-    editorWrap.style.flex = '1 1 0'; editorWrap.style.minHeight = '100px'; editorWrap.style.overflow = '';
-  } else if (editorHidden) {
-    previewWrap.style.flex = '1 1 0'; previewWrap.style.minHeight = '80px';
-    editorWrap.style.flex = '0 0 0px'; editorWrap.style.minHeight = '0'; editorWrap.style.overflow = 'hidden';
-  } else {
-    const minP = dragging ? 0 : 80; const minE = dragging ? 0 : 100;
-    previewWrap.style.flex = (state.splitRatio * 100) + ' 1 0'; previewWrap.style.minHeight = minP + 'px';
-    editorWrap.style.flex = ((1 - state.splitRatio) * 100) + ' 1 0'; editorWrap.style.minHeight = minE + 'px'; editorWrap.style.overflow = '';
-  }
-  const visible = !editorHidden;
-  if (state.editor && visible !== state.lastEditorVisible) {
-    state.lastEditorVisible = visible;
-    if (visible) requestAnimationFrame(() => { try { state.editor.refresh(); } catch (_) {} });
-  }
-  if (!dragging) { try { localStorage.setItem(SPLIT_KEY, String(state.splitRatio)); } catch (_) {} }
-}
-function refreshEditorSoon() { if (state.editor) requestAnimationFrame(() => { try { state.editor.refresh(); } catch (_) {} }); }
-let splitDragging = false, splitMoved = false;
-let splitStartY = 0, splitStartH = 0;
-let lastDownTime = 0, lastDownY = 0;
-const DBLCLICK_MS = 350, DBLCLICK_DIST = 10;
-
-function onSplitDown(e) {
-  if (e.target.closest('.tool-btn, .menu, .menu__item')) return;
-  if (e.pointerType === 'mouse' && e.button !== 0) return;
-  const now = Date.now();
-  if (now - lastDownTime < DBLCLICK_MS && Math.abs(e.clientY - lastDownY) < DBLCLICK_DIST) {
-    lastDownTime = 0; lastDownY = 0; splitDragging = false; state.splitRatio = 0.8; applySplit(); refreshEditorSoon(); return;
-  }
-  lastDownTime = now; lastDownY = e.clientY;
-  splitDragging = true; splitMoved = false; splitStartY = e.clientY;
-  splitStartH = previewWrap.getBoundingClientRect().height;
-  try { splitterEl.setPointerCapture(e.pointerId); } catch (_) {}
-  document.body.style.cursor = 'ns-resize'; document.body.style.userSelect = 'none';
-}
-function onSplitMove(e) {
-  if (!splitDragging) return;
-  const dy = e.clientY - splitStartY;
-  if (!splitMoved && Math.abs(dy) < 3) return;
-  splitMoved = true;
-  const appRect = appEl.getBoundingClientRect();
-  const splitterH = splitterEl.getBoundingClientRect().height;
-  const totalH = appRect.height - splitterH;
-  state.splitRatio = clamp((splitStartH + dy) / totalH, 0, 1);
-  applySplit();
-}
-function onSplitUp(e) {
-  if (!splitDragging) return;
-  splitDragging = false;
-  try { splitterEl.releasePointerCapture(e.pointerId); } catch (_) {}
-  document.body.style.cursor = ''; document.body.style.userSelect = '';
-  if (splitMoved) {
-    lastDownTime = 0; lastDownY = 0; splitMoved = false;
-    if (state.splitRatio <= 0.10) state.splitRatio = 0;
-    else if (state.splitRatio >= 0.90) state.splitRatio = 1;
-  }
-  applySplit();
-  if (splitMoved) refreshEditorSoon();
-}
-splitterEl.addEventListener('pointerdown', onSplitDown);
-splitterEl.addEventListener('pointermove', onSplitMove);
-splitterEl.addEventListener('pointerup', onSplitUp);
-splitterEl.addEventListener('pointercancel', onSplitUp);
-
-['gesturestart', 'gesturechange', 'gestureend'].forEach(evt => { document.addEventListener(evt, e => e.preventDefault(), { passive: false }); });
-document.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
-
-function installDoubleTapGuard(el, opts) {
-  opts = opts || {};
-  el.addEventListener('mousedown', e => { if (e.detail >= 2 && !e.target.closest('.tool-btn, .menu, .menu__item')) e.preventDefault(); });
-  el.addEventListener('dblclick', e => { e.preventDefault(); });
-  if (opts.touch) {
-    let lastEnd = 0;
-    el.addEventListener('touchend', e => {
-      if (e.target.closest('.tool-btn, .menu, .menu__item, .view-controls, .preview-menu-wrap, .zoom-btn, .zoom-label, .bg-btn')) return;
-      const now = Date.now();
-      if (now - lastEnd < 300) e.preventDefault();
-      lastEnd = now;
-    }, { passive: false });
-  }
-}
-installDoubleTapGuard(splitterEl, { touch: true });
-
-function saveDraft() { try { localStorage.setItem(DRAFT_KEY, JSON.stringify({ code: state.editor ? state.editor.getValue() : '' })); } catch (_) {} }
-function loadDraft() {
-  try {
-    const s = localStorage.getItem(DRAFT_KEY);
-    if (!s) return null;
-    const d = JSON.parse(s);
-    if (d && typeof d.code === 'string') return d.code;
-  } catch (_) {}
-  return null;
-}
-
-function loadAIConfig() {
-  try {
-    const raw = localStorage.getItem(AI_STORE_KEY);
-    if (!raw) return;
-    const d = JSON.parse(raw);
-    if (!d || !d.configs) return;
-    Object.keys(AI_PRESETS).forEach(id => { const c = d.configs[id]; if (c && c.apiKey) state.aiConfig.configs[id] = c; });
-    if (d.current && state.aiConfig.configs[d.current]) state.aiConfig.current = d.current;
-  } catch (_) {}
-}
-function saveAIConfig() { try { localStorage.setItem(AI_STORE_KEY, JSON.stringify(state.aiConfig)); } catch (_) {} }
-function isAIConfigured(id) { const c = state.aiConfig.configs[id]; return !!(c && c.apiKey); }
-function modelCanTools(id) { const c = state.aiConfig.configs[id]; return !!(c && c.tools); }
-function modelCanVision(id) { const c = state.aiConfig.configs[id]; return !!(c && c.vision); }
-function getModelLabel(id) {
-  const conf = state.aiConfig.configs[id];
-  if (id === 'custom' && conf && conf.displayName) return conf.displayName;
-  return AI_PRESETS[id].label;
-}
-
+/* =========================================================
+ * 15. AI 面板：打开关闭 / 图片附件栏 / 模型列表
+ * ========================================================= */
 function openAIPanel() {
   aiPane.hidden = false;
   if (state.cmWrapper) state.cmWrapper.style.display = 'none';
@@ -1344,6 +1349,46 @@ function renderAIModelList() {
     });
     aiModelPopup.appendChild(item);
   });
+}
+
+btnAI.addEventListener('click', () => { if (aiPane.hidden) openAIPanel(); else closeAIPanel(); });
+btnAIModelPlus.addEventListener('pointerdown', (e) => { e.preventDefault(); });
+btnAIModelPlus.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const willShow = aiModelPopup.hidden;
+  aiModelPopup.hidden = !willShow;
+  if (willShow) { renderAIModelList(); positionAIModelPopup(); }
+});
+btnAISend.addEventListener('click', () => sendAIMessage());
+aiInput.addEventListener('input', function () {
+  this.style.height = '32px';
+  this.style.height = Math.min(this.scrollHeight, 120) + 'px';
+});
+aiInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendAIMessage(); }
+});
+
+/* =========================================================
+ * 16. AI 配置 / 模型设置弹窗
+ * ========================================================= */
+function loadAIConfig() {
+  try {
+    const raw = localStorage.getItem(AI_STORE_KEY);
+    if (!raw) return;
+    const d = JSON.parse(raw);
+    if (!d || !d.configs) return;
+    Object.keys(AI_PRESETS).forEach(id => { const c = d.configs[id]; if (c && c.apiKey) state.aiConfig.configs[id] = c; });
+    if (d.current && state.aiConfig.configs[d.current]) state.aiConfig.current = d.current;
+  } catch (_) {}
+}
+function saveAIConfig() { try { localStorage.setItem(AI_STORE_KEY, JSON.stringify(state.aiConfig)); } catch (_) {} }
+function isAIConfigured(id) { const c = state.aiConfig.configs[id]; return !!(c && c.apiKey); }
+function modelCanTools(id) { const c = state.aiConfig.configs[id]; return !!(c && c.tools); }
+function modelCanVision(id) { const c = state.aiConfig.configs[id]; return !!(c && c.vision); }
+function getModelLabel(id) {
+  const conf = state.aiConfig.configs[id];
+  if (id === 'custom' && conf && conf.displayName) return conf.displayName;
+  return AI_PRESETS[id].label;
 }
 
 function openAISettings(id) {
@@ -1446,6 +1491,9 @@ aiModalTest.addEventListener('click', testAIConnection);
 aiModalEndpoint.addEventListener('input', updateTestBtnState);
 aiModalApiKey.addEventListener('input', updateTestBtnState);
 
+/* =========================================================
+ * 17. 错误修复弹窗
+ * ========================================================= */
 errorModalCancel.addEventListener('click', () => {
   errorModal.hidden = true;
   state.pendingError = null;
@@ -1488,6 +1536,9 @@ ${ambiguousHint}请修复错误并返回**完整可运行的 p5.js 代码**，�
   sendAIMessage(prompt);
 });
 
+/* =========================================================
+ * 18. AI 消息渲染 / 历史裁剪
+ * ========================================================= */
 function appendAIMsg(role, text) {
   const div = document.createElement('div');
   div.className = 'ai-msg ai-msg--' + role;
@@ -1532,9 +1583,6 @@ function clearAIEmptyHint() {
   const empty = aiMessagesEl.querySelector('.ai-empty');
   if (empty) empty.remove();
 }
-
-function safeParseJSON(s) { try { return JSON.parse(s); } catch (_) { return {}; } }
-
 function trimAiHistory() {
   const MAX_TURNS = 5;
   let userCount = 0;
@@ -1549,6 +1597,9 @@ function trimAiHistory() {
   }
 }
 
+/* =========================================================
+ * 19. AI 图片分析工具（给 LLM 用）
+ * ========================================================= */
 function extractCodeFromText(text) {
   if (!text) return '';
   const fence = text.match(/```(?:js|javascript)?\s*([\s\S]*?)```/i);
@@ -1614,6 +1665,9 @@ async function toolGetImageColors(args) {
   return { ok: true, data: result };
 }
 
+/* =========================================================
+ * 20. AI 系统提示词 / 工具定义 / 图片清单
+ * ========================================================= */
 function getSystemPrompt(useTools) {
   const base = `你是 p5.js 专家。根据用户描述生成可直接运行的 p5.js 代码。
 
@@ -1651,7 +1705,7 @@ function buildImageManifest(useVision, attached) {
       let status;
       if (!img.selected) status = '（未启用）';
       else if (!useVision) status = '（已选，本次仅文本）';
-      else if (attached.includes(img)) status = '（已附件）';
+      else if (attached.some(a => a.name === img.name)) status = '（已附件）';
       else status = '（已选，超出上限）';
       lines.push(`- ${img.name}${status}`);
     });
@@ -1665,9 +1719,89 @@ function buildImageManifest(useVision, attached) {
   return lines.join('\n');
 }
 
+function buildAITools() {
+  return [
+    {
+      type: 'function',
+      function: {
+        name: 'write_p5_code',
+        description: '生成完整的 p5.js 代码。编辑器为空白或模板时自动应用到编辑器；编辑器非空时只显示"应用到编辑器"按钮由用户确认，除非 mode="replace" 强制替换。',
+        parameters: {
+          type: 'object',
+          properties: {
+            code: { type: 'string', description: '完整 p5.js 代码，不要用 markdown 包裹' },
+            explanation: { type: 'string', description: '一两句话说明实现效果' },
+            mode: { type: 'string', enum: ['preview', 'replace'], description: '应用模式：preview=用户确认后应用（默认），replace=直接替换编辑器内容' },
+            required_images: { type: 'array', items: { type: 'string' }, description: '代码中引用的图片名，无图片则空数组' }
+          },
+          required: ['code', 'explanation']
+        }
+      }
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'append_code',
+        description: '在编辑器现有内容末尾追加代码。适用于：用户明确说"追加""再加一段""在末尾添加"时。',
+        parameters: {
+          type: 'object',
+          properties: {
+            code: { type: 'string', description: '要追加的 p5.js 代码片段，不要用 markdown 包裹' }
+          },
+          required: ['code']
+        }
+      }
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'replace_selection',
+        description: '替换编辑器当前选中的文本。适用于：用户要求局部修改，或修复错误时。',
+        parameters: {
+          type: 'object',
+          properties: {
+            code: { type: 'string', description: '替换后的 p5.js 代码片段，不要用 markdown 包裹' }
+          },
+          required: ['code']
+        }
+      }
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'get_image_meta',
+        description: '获取已上传图片的精确像素尺寸和宽高比。需要按图片比例创建画布时调用。',
+        parameters: {
+          type: 'object',
+          properties: {
+            names: { type: 'array', items: { type: 'string' }, description: '图片名列表；空数组表示所有已附件图片' }
+          }
+        }
+      }
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'get_image_colors',
+        description: '提取图片的主色调色板。需要根据图片配色生成代码时调用。',
+        parameters: {
+          type: 'object',
+          properties: {
+            names: { type: 'array', items: { type: 'string' }, description: '图片名列表；空数组表示所有已附件图片' },
+            count: { type: 'integer', description: '色板颜色数量，默认 5，最多 8' }
+          }
+        }
+      }
+    }
+  ];
+}
+
+/* =========================================================
+ * 21. AI 对话流程：API 调用 / 工具循环 / 发送消息
+ * ========================================================= */
 async function callChatAPI(conf, messages, withTools) {
   const body = { model: conf.model, messages, temperature: 0.7 };
-  if (withTools) { body.tools = AI_TOOLS; body.tool_choice = 'auto'; }
+  if (withTools) { body.tools = buildAITools(); body.tool_choice = 'auto'; }
 
   const ctrl = new AbortController();
   let timedOut = false;
@@ -1701,7 +1835,6 @@ async function runConversation(conf, useTools, useVision) {
   const attached = (useVision && selectedAll.length > 0) ? selectedAll.slice(0, IMG_ATTACH_LIMIT) : [];
   const apiMessages = [{ role: 'system', content: getSystemPrompt(useTools) }];
 
-  // 遍历历史：保留 tool_calls / tool_call_id 字段
   for (let i = 0; i < state.aiHistory.length - 1; i++) {
     const h = state.aiHistory[i];
     const msg = { role: h.role, content: h.content };
@@ -1720,7 +1853,6 @@ async function runConversation(conf, useTools, useVision) {
   } else { userContent = enrichedText; }
   apiMessages.push({ role: 'user', content: userContent });
 
-  // 本轮新增消息的起始索引（当前 user 之后）
   const startIndex = apiMessages.length;
 
   const MAX_ROUNDS = 6;
@@ -1733,7 +1865,6 @@ async function runConversation(conf, useTools, useVision) {
     const msg = data.choices && data.choices[0] && data.choices[0].message;
     if (!msg) throw new Error('响应格式异常');
 
-    // 无论是否有 tool_calls 都记录 assistant 消息
     const assistantMsg = { role: 'assistant', content: msg.content || '' };
     if (msg.tool_calls && msg.tool_calls.length) assistantMsg.tool_calls = msg.tool_calls;
     apiMessages.push(assistantMsg);
@@ -1830,7 +1961,6 @@ async function sendAIMessage(customPrompt) {
       break;
     } catch (err) {
       lastErr = err;
-      // 请求超时（callChatAPI 内部抛的中文 Error）→ 直接结束，不做降级重试
       if (err && /超时/.test(String(err.message || ''))) break;
       const msg = String(err && err.message || '');
       const low = msg.toLowerCase();
@@ -1867,7 +1997,7 @@ async function sendAIMessage(customPrompt) {
     } else {
       appendAIResult(finalCode, finalExplain);
       const current = state.editor.getValue().trim();
-      const isTemplate = current === buildTemplate(state.engine).trim() || current === '';
+      const isTemplate = current === buildTemplate().trim() || current === '';
       const shouldAutoApply = isTemplate || finalWriteMode === 'replace';
       if (shouldAutoApply) { state.editor.setValue(finalCode); saveDraft(); updatePreview(); }
     }
@@ -1891,45 +2021,15 @@ async function sendAIMessage(customPrompt) {
   updateAIImageBar();
 }
 
-btnAI.addEventListener('click', () => { if (aiPane.hidden) openAIPanel(); else closeAIPanel(); });
-btnAIModelPlus.addEventListener('pointerdown', (e) => { e.preventDefault(); });
-btnAIModelPlus.addEventListener('click', (e) => {
-  e.stopPropagation();
-  const willShow = aiModelPopup.hidden;
-  aiModelPopup.hidden = !willShow;
-  if (willShow) { renderAIModelList(); positionAIModelPopup(); }
-});
-btnAISend.addEventListener('click', () => sendAIMessage());
-aiInput.addEventListener('input', function () {
-  this.style.height = '32px';
-  this.style.height = Math.min(this.scrollHeight, 120) + 'px';
-});
-aiInput.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendAIMessage(); }
-});
-
-btnSave.addEventListener('click', () => { closeAllMenus(); saveHTML(); });
+/* =========================================================
+ * 22. 全局事件：快捷键 / iframe message / resize
+ * ========================================================= */
 btnReset.addEventListener('click', () => {
   closeAllMenus();
   if (state.isRecording) { showToast('录制中，无法重置'); return; }
   if (!confirm('恢复默认将丢失当前代码，确定？')) return;
   state.editor.setValue(buildTemplate()); updatePreview(); saveDraft();
 });
-btnFormat.addEventListener('click', () => { closeAllMenus(); formatCode(); });
-btnWrapToggle.addEventListener('click', () => { setWrap(!state.wrapEnabled); closeAllMenus(); });
-btnAutoPreviewToggle.addEventListener('click', () => { setAutoPreview(!state.autoPreviewEnabled); closeAllMenus(); });
-btnClearCode.addEventListener('click', () => { closeAllMenus(); clearCode(); });
-btnSavePNG.addEventListener('click', () => { closeAllMenus(); capturePNG(); });
-btnRecordMP4.addEventListener('click', () => { closeAllMenus(); handleRecordClick(); });
-btnDiscardRecord.addEventListener('click', (e) => {
-  e.stopPropagation();
-  if (!state.pendingRecord) return;
-  state.pendingRecord = null; updateRecordButton(); closeAllMenus();
-});
-bgBtns.forEach(btn => { btn.addEventListener('click', () => setPreviewBg(btn.dataset.bg)); });
-zoomInBtn.addEventListener('click', () => zoomByButton(1.25));
-zoomOutBtn.addEventListener('click', () => zoomByButton(1 / 1.25));
-zoomResetBtn.addEventListener('click', () => { state.stageScale = 1; applyStageTransform(); });
 btnRun.addEventListener('click', runCode);
 
 document.addEventListener('keydown', (e) => {
@@ -1980,6 +2080,9 @@ window.addEventListener('message', e => {
 });
 window.addEventListener('resize', () => { closeAllMenus(); });
 
+/* =========================================================
+ * 23. 初始化
+ * ========================================================= */
 async function initImages() {
   const saved = await loadImagesFromDB();
   if (saved && saved.length) {
