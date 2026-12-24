@@ -3,19 +3,34 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content" />
-<title>Three.js 编辑器</title>
+<!-- 【单引擎变更】title 改为 three.js -->
+<title>three.js 编辑器</title>
+
+<!-- 第三方样式：CodeMirror（核心 + material-darker 主题） -->
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/lib/codemirror.min.css" />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/theme/material-darker.min.css" />
+
+<!-- 本地样式 -->
 <link rel="stylesheet" href="style.css" />
 </head>
 <body>
 
+<!-- =========================================================
+     根容器 .app
+     ========================================================= -->
 <div class="app" id="app">
+
+  <!-- =====================================================
+       1. 预览区 #previewWrap
+       ===================================================== -->
   <section class="preview-wrap bg-checker" id="previewWrap">
+
+    <!-- 1.1 预览舞台（可缩放） -->
     <div class="preview-stage" id="previewStage">
-      <iframe id="preview" sandbox="allow-scripts allow-same-origin allow-downloads" title="Three.js 预览"></iframe>
+      <iframe id="preview" sandbox="allow-scripts allow-same-origin allow-downloads" title="代码预览"></iframe>
     </div>
 
+    <!-- 1.2 预览菜单（右上角 ⋯）：保存 HTML / PNG / 录制 MP4 -->
     <div class="preview-menu-wrap">
       <button class="preview-menu-btn" id="btnPreviewMenu" type="button" title="更多" aria-label="更多" aria-haspopup="true" aria-expanded="false">⋯</button>
       <div class="menu" id="previewMenu" role="menu" hidden>
@@ -29,6 +44,7 @@
       </div>
     </div>
 
+    <!-- 1.3 视图控制（左下角）：背景切换 + 缩放 -->
     <div class="view-controls">
       <div class="bg-switcher" role="group" aria-label="预览背景">
         <button class="bg-btn is-active" data-bg="checker" type="button" title="棋盘格背景" aria-label="棋盘格背景"></button>
@@ -42,32 +58,40 @@
     </div>
   </section>
 
+  <!-- =====================================================
+       2. 分割栏 #splitter（工具栏 + 拖动手柄）
+       ===================================================== -->
   <div class="splitter" id="splitter">
+
+    <!-- 2.1 左侧工具组：菜单 / 资源导入 -->
     <div class="tool-group tool-group--left">
       <button class="tool-btn menu-btn" id="btnMenuLeft" type="button" title="菜单" aria-label="菜单" aria-haspopup="true" aria-expanded="false">⋯</button>
-      
-      <!-- 资源导入按钮 -->
+
       <button class="tool-btn" id="btnAssetsMenu" type="button" title="导入资源" aria-label="导入资源" aria-haspopup="true" aria-expanded="false">
         <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
           <path d="M9 16h6v-6h4l-7-7-7 7h4v6zm-4 2h14v2H5v-2z" fill="currentColor"/>
         </svg>
       </button>
-      
+
+      <!-- 左侧菜单：图片 -->
       <div class="menu" id="menuLeft" role="menu" hidden>
         <button class="menu__item" id="btnUploadImage" type="button" role="menuitem">上传图片</button>
         <div class="img-list" id="imgList" hidden></div>
       </div>
-      
+
+      <!-- 资源菜单：音频 / 视频 / 字体 / 3D 模型 / 数据 -->
       <div class="menu" id="menuAssets" role="menu" hidden>
         <button class="menu__item" id="btnImportLocalAsset" type="button" role="menuitem">导入本地文件</button>
         <button class="menu__item" id="btnImportUrlAsset" type="button" role="menuitem">添加网络链接</button>
         <div class="asset-list" id="assetList" hidden></div>
       </div>
     </div>
-    
+
+    <!-- 2.2 隐藏文件选择器（图片 / 资源） -->
     <input type="file" id="imageInput" accept="image/*" multiple hidden>
     <input type="file" id="assetInput" multiple hidden>
 
+    <!-- 2.3 中央：拖动手柄 + 运行按钮 -->
     <div class="tool-center">
       <div class="splitter-grip" id="splitterGrip" title="拖动调整布局 · 双击恢复默认"></div>
       <button class="tool-btn anim-btn" id="btnRun" type="button" title="运行代码" aria-label="运行代码">
@@ -76,7 +100,8 @@
         </svg>
       </button>
     </div>
-    
+
+    <!-- 2.4 右侧工具组：AI 助手 + 右侧菜单 -->
     <div class="tool-group tool-group--right">
       <button class="tool-btn ai-btn" id="btnAI" type="button" title="AI 助手" aria-label="AI 助手">
         <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
@@ -85,31 +110,43 @@
       </button>
 
       <button class="tool-btn menu-btn" id="btnMenuRight" type="button" title="菜单" aria-label="菜单" aria-haspopup="true" aria-expanded="false">⋯</button>
-      
+
+      <!-- 右侧菜单：重置 / 格式化 / 换行 / 自动预览 / 清空（【单引擎变更】已移除 btnSwitchEngine） -->
       <div class="menu" id="menuRight" role="menu" hidden>
         <button class="menu__item" id="btnReset" type="button" role="menuitem">重置</button>
         <button class="menu__item" id="btnFormat" type="button" role="menuitem">格式化代码</button>
         <div class="menu__sep"></div>
         <button class="menu__item" id="btnWrapToggle" type="button" role="menuitem">自动换行</button>
-        <button class="menu__item" id="btnAutoPreviewToggle" type="button" role="menuitem">自动预览 <span class="wrap-check">✓</span></button>
+        <button class="menu__item" id="btnAutoPreviewToggle" type="button" role="menuitem">自动预览</button>
         <div class="menu__sep"></div>
         <button class="menu__item danger" id="btnClearCode" type="button" role="menuitem">清空代码</button>
       </div>
     </div>
   </div>
 
+  <!-- =====================================================
+       3. 编辑器区 #editorWrap
+       ===================================================== -->
   <section class="editor-wrap" id="editorWrap">
+
+    <!-- 3.1 CodeMirror 挂载点 -->
     <textarea id="code"></textarea>
 
+    <!-- 3.2 AI 面板（与编辑器切换显示） -->
     <div class="ai-pane" id="aiPane" hidden>
+
+      <!-- 消息列表（含空状态提示）—— 【单引擎变更】改为 three.js 文案 -->
       <div class="ai-messages" id="aiMessagesEl">
-        <div class="ai-empty">描述你想要的 Three.js 3D 效果<br>如"做一个旋转的彩色立方体"</div>
+        <div class="ai-empty">描述你想要的 three.js 效果<br>如"创建一个旋转的彩色立方体"</div>
       </div>
+
+      <!-- 图片附件栏（有选中图片时显示） -->
       <div class="ai-image-bar" id="aiImageBar" hidden></div>
+
+      <!-- 输入行 -->
       <div class="ai-input-row">
         <div class="ai-input-pill">
           <div class="ai-plus-wrap">
-            <!-- + 号已替换为 SVG 图标保证居中 -->
             <button class="ai-plus" id="btnAIModelPlus" type="button" title="选择模型" aria-label="选择模型">
               <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
                 <path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" fill="currentColor"/>
@@ -117,7 +154,7 @@
             </button>
             <div class="ai-model-popup" id="aiModelPopup" hidden></div>
           </div>
-          <textarea class="ai-input" id="aiInput" placeholder="描述你想要的 3D 效果…" rows="1"></textarea>
+          <textarea class="ai-input" id="aiInput" placeholder="描述你想要的效果…" rows="1"></textarea>
           <button class="ai-send" id="btnAISend" type="button" disabled>发送</button>
         </div>
       </div>
@@ -125,41 +162,51 @@
   </section>
 </div>
 
-<!-- 模型配置弹窗 -->
+<!-- =========================================================
+     4. 全局浮层：AI 模型配置弹窗
+     ========================================================= -->
 <div class="ai-modal" id="aiModal" hidden>
   <div class="ai-modal__dialog">
     <div class="ai-modal__title" id="aiModalTitle">配置模型</div>
+
+    <!-- 模型名称（仅 custom 显示） -->
     <label class="ai-modal__field" id="aiModalDisplayNameWrap" hidden>
       <span>模型名称</span>
       <input type="text" id="aiModalDisplayName" placeholder="例如：我的大语言模型" autocomplete="off">
     </label>
+
     <label class="ai-modal__field">
       <span>API Endpoint</span>
       <input type="text" id="aiModalEndpoint" placeholder="https://api.deepseek.com/v1/chat/completions" autocomplete="off">
       <div class="ai-modal__hint">请填写完整的请求地址</div>
     </label>
+
     <label class="ai-modal__field">
       <span>模型 ID（请求体 model 字段）</span>
       <input type="text" id="aiModalModel" placeholder="例如：deepseek-chat" autocomplete="off">
     </label>
+
     <label class="ai-modal__field">
       <span>API Key</span>
       <input type="password" id="aiModalApiKey" placeholder="sk-..." autocomplete="off">
       <div class="ai-modal__hint">仅存于浏览器本地，不会发送到本工具服务器</div>
     </label>
+
     <label class="ai-modal__check">
       <input type="checkbox" id="aiModalTools">
       <span>支持函数调用（Tools）</span>
     </label>
+
     <label class="ai-modal__check">
       <input type="checkbox" id="aiModalVision">
       <span>支持图片输入（Vision）</span>
     </label>
-    
+
+    <!-- 测试连接结果（成功 / 失败 / 加载中） -->
     <div class="ai-modal__test-result-row" id="aiModalTestResultRow" hidden>
-      <span class="ai-modal__test-result" id="aiModalTestResult"></span>
+      <span id="aiModalTestResult"></span>
     </div>
-    
+
     <div class="ai-modal__actions">
       <button class="ai-modal__btn ai-modal__btn--danger" id="aiModalDelete" type="button" hidden>删除配置</button>
       <button class="ai-modal__btn" id="aiModalTest" type="button" disabled>测试连接</button>
@@ -170,7 +217,9 @@
   </div>
 </div>
 
-<!-- 代码错误修复弹窗 -->
+<!-- =========================================================
+     5. 全局浮层：运行报错弹窗
+     ========================================================= -->
 <div class="ai-modal" id="errorModal" hidden>
   <div class="ai-modal__dialog">
     <div class="ai-modal__title" style="color: #dc2626;">⚠️运行报错</div>
@@ -184,11 +233,21 @@
   </div>
 </div>
 
+<!-- =========================================================
+     6. Toast 提示
+     ========================================================= -->
 <div class="toast" id="toast"></div>
 
+<!-- =========================================================
+     7. 第三方库：CodeMirror + js-beautify
+     ========================================================= -->
 <script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/lib/codemirror.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/mode/javascript/javascript.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/js-beautify@1.15.1/js/lib/beautify.min.js"></script>
+
+<!-- =========================================================
+     8. 主脚本
+     ========================================================= -->
 <script src="script.js"></script>
 </body>
 </html>
