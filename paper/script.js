@@ -40,6 +40,7 @@ const btnMenuLeft = $('btnMenuLeft');
 const menuLeft = $('menuLeft');
 const btnPreviewMenu = $('btnPreviewMenu');
 const btnSavePNG = $('btnSavePNG');
+const btnSaveSVG = $('btnSaveSVG');
 const btnRecordMP4 = $('btnRecordMP4');
 const btnDiscardRecord = $('btnDiscardRecord');
 const menuRight = $('menuRight');
@@ -200,7 +201,7 @@ function safeParseJSON(s) { try { return JSON.parse(s); } catch (_) { return {};
  * 6. 模板：Paper.js
  * ========================================================= */
 function buildTemplate() {
-  return `// 创建并挂载 canvas（全屏、透明）
+  return `// 创建并挂载 canvas
 const canvas = document.createElement('canvas');
 canvas.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;';
 document.body.appendChild(canvas);
@@ -209,24 +210,75 @@ document.body.appendChild(canvas);
 paper.setup(canvas);
 paper.view.viewSize = new paper.Size(window.innerWidth, window.innerHeight);
 
-// 示例：一个带描边的圆
-const circle = new paper.Path.Circle({
-  center: paper.view.center,
-  radius: 80,
-  fillColor: '#4ade80',
-  strokeColor: '#ffffff',
-  strokeWidth: 2
-});
+// 外边框：由多段贝塞尔曲线组成的闭合路径，初始形状是正圆
+const NUM_POINTS = 12;
+const RADIUS = 120;
 
-// 动画：让圆缓慢旋转
-paper.view.onFrame = function () {
-  circle.rotate(0.5);
+const border = new paper.Path();
+border.strokeColor = '#4ade80';
+border.strokeWidth = 3;
+border.closed = true;
+border.fillColor = new paper.Color(0.29, 0.87, 0.5, 0.08);
+
+// 记录每个锚点的基准信息，用于逐帧独立波动
+const anchors = [];
+
+function buildCircle() {
+  const center = paper.view.center;
+  border.segments = [];
+  anchors.length = 0;
+  for (let i = 0; i < NUM_POINTS; i++) {
+    const angle = (Math.PI * 2 * i) / NUM_POINTS;
+    const x = center.x + Math.cos(angle) * RADIUS;
+    const y = center.y + Math.sin(angle) * RADIUS;
+    border.add(new paper.Point(x, y));
+  }
+  // Paper.js 自动计算对称的贝塞尔手柄，形成光滑闭合曲线
+  border.smooth();
+  // 保存基准位置 + 独立相位/速度，让每个锚点的运动节奏不同
+  for (let i = 0; i < border.segments.length; i++) {
+    const seg = border.segments[i];
+    anchors.push({
+      seg,
+      baseX: seg.point.x,
+      baseY: seg.point.y,
+      baseHandleInX: seg.handleIn.x,
+      baseHandleInY: seg.handleIn.y,
+      baseHandleOutX: seg.handleOut.x,
+      baseHandleOutY: seg.handleOut.y,
+      phaseX: Math.random() * Math.PI * 2,
+      phaseY: Math.random() * Math.PI * 2,
+      speedX: 0.8 + Math.random() * 0.8,
+      speedY: 0.8 + Math.random() * 0.8,
+      ampPoint: 3 + Math.random() * 4,      // 锚点偏移幅度
+      ampHandle: 6 + Math.random() * 10     // 手柄波动幅度（控制局部曲率）
+    });
+  }
+}
+
+buildCircle();
+
+let time = 0;
+
+// 每帧：锚点和手柄做独立随机波动，让贝塞尔外边框呈"有机呼吸"
+paper.view.onFrame = function (event) {
+  time += event.delta;
+  for (const a of anchors) {
+    const dx = Math.sin(time * a.speedX * 1.6 + a.phaseX) * a.ampPoint;
+    const dy = Math.cos(time * a.speedY * 1.6 + a.phaseY) * a.ampPoint;
+    a.seg.point.x = a.baseX + dx;
+    a.seg.point.y = a.baseY + dy;
+    a.seg.handleIn.x = a.baseHandleInX + Math.sin(time * a.speedX * 1.2 + a.phaseX) * a.ampHandle;
+    a.seg.handleIn.y = a.baseHandleInY + Math.cos(time * a.speedY * 1.2 + a.phaseY) * a.ampHandle;
+    a.seg.handleOut.x = a.baseHandleOutX + Math.sin(time * a.speedX * 1.4 + a.phaseX + 1) * a.ampHandle;
+    a.seg.handleOut.y = a.baseHandleOutY + Math.cos(time * a.speedY * 1.4 + a.phaseY + 1) * a.ampHandle;
+  }
 };
 
-// 响应式：窗口变化时更新视口并保持居中
+// 响应式：窗口变化时重建锚点，保持居中
 paper.view.onResize = function () {
   paper.view.viewSize = new paper.Size(window.innerWidth, window.innerHeight);
-  circle.position = paper.view.center;
+  buildCircle();
 };
 `;
 }
@@ -655,7 +707,7 @@ ${escapeScriptClose(exportCode)}
 </html>`;
 }
 
-/* ---- 9.2 HTML 构建：运行时（注入 imageUrl / src / 录制器 / 错误上报） ---- */
+/* ---- 9.2 HTML 构建：运行时（注入 imageUrl / src / 录制器 / 错误上报 / SVG 导出） ---- */
 function buildRuntimeHTML(userCode, isExport = false) {
   if (isExport) return buildExportHTML(userCode);
 
@@ -738,9 +790,31 @@ function _startRecording() {
   parent.postMessage({ type: 'record-started' }, '*');
 }
 function _stopRecording() { if (_recorder && _recorder.state !== 'inactive') { try { _recorder.stop(); } catch (_) {} } }
+
+function _exportSVG() {
+  try {
+    if (!window.paper || !window.paper.project) {
+      parent.postMessage({ type: 'svg-error', message: 'Paper.js 尚未初始化（用户代码未执行完成）' }, '*');
+      return;
+    }
+    var svg = window.paper.project.exportSVG({ asString: true });
+    if (!svg || !svg.trim()) {
+      parent.postMessage({ type: 'svg-error', message: '画布内容为空' }, '*');
+      return;
+    }
+    parent.postMessage({ type: 'svg-done', svg: svg }, '*');
+  } catch (err) {
+    parent.postMessage({ type: 'svg-error', message: (err && err.message) || '导出失败' }, '*');
+  }
+}
+
 window.addEventListener('message', function (e) {
   var cmd = e.data && e.data.type;
-  try { if (cmd === 'record-start') { _startRecording(); } else if (cmd === 'record-stop') { _stopRecording(); } } catch (_) {}
+  try {
+    if (cmd === 'record-start') { _startRecording(); }
+    else if (cmd === 'record-stop') { _stopRecording(); }
+    else if (cmd === 'export-svg') { _exportSVG(); }
+  } catch (_) {}
 });
 document.addEventListener('pointerdown', function (e) { try { parent.postMessage({ type: 'outside-click' }, '*'); } catch (_) {} }, { passive: true, capture: true });
 ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (evt) {
@@ -1024,7 +1098,7 @@ function loadDraft() {
 }
 
 /* =========================================================
- * 15. 文件保存：PNG / HTML / 录制 MP4
+ * 15. 文件保存：PNG / SVG / HTML / 录制 MP4
  * ========================================================= */
 function dataURLToBlob(dataURL) {
   const parts = dataURL.split(',');
@@ -1079,7 +1153,7 @@ function capturePNG() {
 }
 function guessMime(filename, fallback) {
   const ext = String(filename).split('.').pop().toLowerCase();
-  const map = { html: 'text/html', htm: 'text/html', mp4: 'video/mp4', webm: 'video/webm', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg' };
+  const map = { html: 'text/html', htm: 'text/html', mp4: 'video/mp4', webm: 'video/webm', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', svg: 'image/svg+xml' };
   return map[ext] || fallback || 'application/octet-stream';
 }
 function shareOrDownload(blob, filename, onDone) {
@@ -1109,6 +1183,9 @@ function saveHTML() {
   shareOrDownload(blob, filename, (result, err) => {
     if (result === 'failed') showToast('保存失败，请重试' + (err && err.message ? '：' + err.message : ''));
   });
+}
+function saveSVG() {
+  postToIframe('export-svg');
 }
 function setEditorReadOnly(on) { if (state.editor) state.editor.setOption('readOnly', on ? 'nocursor' : false); }
 function updateRecordButton() {
@@ -1142,6 +1219,7 @@ function handleRecordClick() {
 }
 btnSave.addEventListener('click', () => { closeAllMenus(); saveHTML(); });
 btnSavePNG.addEventListener('click', () => { closeAllMenus(); capturePNG(); });
+btnSaveSVG.addEventListener('click', () => { closeAllMenus(); saveSVG(); });
 btnRecordMP4.addEventListener('click', () => { closeAllMenus(); handleRecordClick(); });
 btnDiscardRecord.addEventListener('click', (e) => {
   e.stopPropagation();
@@ -1985,6 +2063,15 @@ window.addEventListener('message', e => {
   } else if (d.type === 'record-error') {
     state.isRecording = false; setEditorReadOnly(false); updateRecordButton();
     showToast('录制失败：' + (d.message || '未知错误'));
+  } else if (d.type === 'svg-done') {
+    const svg = d.svg || '';
+    const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+    const filename = timestampFilename('sketch', 'svg');
+    shareOrDownload(blob, filename, (result, err) => {
+      if (result === 'failed') showToast('保存失败，请重试' + (err && err.message ? '：' + err.message : ''));
+    });
+  } else if (d.type === 'svg-error') {
+    showToast('导出 SVG 失败：' + (d.message || '未知错误'));
   }
 });
 
