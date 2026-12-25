@@ -87,12 +87,6 @@ const errorModalCancel = $('errorModalCancel');
 const errorModalFix = $('errorModalFix');
 const bgBtns = Array.from(document.querySelectorAll('.bg-btn'));
 
-// 兼容：如果 index.html 中仍残留"切换引擎"按钮，自动移除
-(function removeLegacyEngineSwitch() {
-  const legacy = $('btnSwitchEngine');
-  if (legacy && legacy.parentNode) legacy.parentNode.removeChild(legacy);
-})();
-
 /* =========================================================
  * 3. 全局状态
  * ========================================================= */
@@ -1499,7 +1493,7 @@ errorModalFix.addEventListener('click', () => {
     ? `\n\n⚠️ 注意：报错信息可能不准确（浏览器安全策略导致，行号可能是兜底的 1）。请优先排查语法错误：括号 \`{}\` 与 \`()\` 配对、引号闭合、函数体是否完整，再考虑运行时错误。不要仅根据"附近代码"动手。\n`
     : '';
 
-  const engineHint = `\n\n⚠️ 这是 Paper.js 代码：请检查以下常见坑——① 是否显式调用 paper.setup(canvas)，且 canvas 已挂到 DOM；② 是否误用了 p5.js 语法（createCanvas / setup / draw / loadImage / image 等 Paper.js 中不存在）；③ 图片是否用 new paper.Raster(imageUrl['名']) 而非 loadImage；④ 动画是否用 paper.view.onFrame 而非 requestAnimationFrame；⑤ resize 是否更新 paper.view.viewSize；⑥ 绘制元素是否用 paper.Path / paper.Group / paper.Point / paper.Color 等原生 API。\n`;
+  const engineHint = `\n\n⚠️ 这是 Paper.js 代码：请检查以下常见坑——① 是否显式调用 paper.setup(canvas)，且 canvas 已挂到 DOM；② 图片是否用 new paper.Raster(imageUrl['名']) 加载；③ 动画是否用 paper.view.onFrame 而非 requestAnimationFrame；④ resize 是否更新 paper.view.viewSize；⑤ 绘制元素是否用 paper.Path / paper.Group / paper.Point / paper.Color 等原生 API。\n`;
 
   const prompt = `我的 Paper.js 代码在运行时报错（预览上报行号参考第 ${state.pendingError.line} 行），错误信息是："${state.pendingError.message}"。
 报错附近代码（第 ${startLine + 1}～${endLine + 1} 行）：
@@ -1659,20 +1653,19 @@ function getSystemPrompt(useTools) {
    - 响应式处理用 paper.view.onResize 更新 viewSize 并调整元素。
    - 动画用 paper.view.onFrame 注册回调，不要用 requestAnimationFrame。
 2. 使用全局 paper 命名空间（如 new paper.Path.Circle(...)），不要 import 或 require。只使用 Paper.js 原生 API。
-3. 绝对禁止 p5.js 语法：不要写 createCanvas / setup() / draw() / loadImage() / image() / preload()。这些在 Paper.js 中都不存在。
-4. 图片资源：imageUrl['名字'] 返回该图片的 dataURL。用 new paper.Raster(imageUrl['名字']) 创建光栅，可设置 raster.position / raster.scale / raster.fitBounds(new paper.Rectangle(...)) 调整。图片加载是异步的，可监听 raster.onLoad 处理后续。
-5. 其他资源（音频、视频、数据）：src['名'] 返回 blob URL / 网络 URL。可用 new Audio(src['x']) 加载音频。
-6. 绘制元素用 paper.Path / paper.Group / paper.Point / paper.Size / paper.Color 等原生 API。常用构造：
+3. 图片资源：imageUrl['名字'] 返回该图片的 dataURL。用 new paper.Raster(imageUrl['名字']) 创建光栅，可设置 raster.position / raster.scale / raster.fitBounds(new paper.Rectangle(...)) 调整。图片加载是异步的，可监听 raster.onLoad 处理后续。
+4. 其他资源（音频、视频、数据）：src['名'] 返回 blob URL / 网络 URL。可用 new Audio(src['x']) 加载音频。
+5. 绘制元素用 paper.Path / paper.Group / paper.Point / paper.Size / paper.Color 等原生 API。常用构造：
    - new paper.Path.Circle({ center, radius, fillColor, strokeColor, strokeWidth })
    - new paper.Path.Rectangle({ point, size, fillColor })
    - new paper.Path({ segments, closed: true, fillColor })
    - path.rotate(deg) / path.scale(s) / path.translate(new paper.Point(dx, dy))
-7. 不要引入外部库，只用 Paper.js 0.12.x 语法。`;
+6. 不要引入外部库，只用 Paper.js 0.12.x 语法。`;
 
   if (useTools) {
     return base + `
 
-8. 必须调用工具进行修改，不要直接回复代码文本。根据场景选择合适的工具：
+7. 必须调用工具进行修改，不要直接回复代码文本。根据场景选择合适的工具：
    - write_paper_code：从零开始写，或进行全量重写、大范围修改时使用。mode="replace" 仅在用户明确说"完全替换""覆盖""直接改"时使用；否则用默认 preview 让用户确认。
    - append_code：用户明确要求"追加""再加一段""在末尾添加"时使用。
    - replace_selection：用户要求修改特定代码片段、或修复报错时，调用此工具替换编辑器中当前选中的代码。
@@ -1680,7 +1673,7 @@ function getSystemPrompt(useTools) {
   }
   return base + `
 
-8. 直接回复代码，用 \`\`\`js 代码块包裹，不要加多余解释。`;
+7. 直接回复代码，用 \`\`\`js 代码块包裹，不要加多余解释。`;
 }
 
 function buildImageManifest(useVision, attached) {
