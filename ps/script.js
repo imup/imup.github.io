@@ -31,7 +31,7 @@ const I18N_URL = 'i18n.json';
 const I18N_TIMEOUT_MS = 3000;
 
 let LOCALE = 'zh-CN';
-let I18N = null;   // null = 未加载 / 加载失败；applyStaticI18n 跳过，HTML 原文保底
+let I18N = null;
 
 function detectLocale() {
   try {
@@ -57,9 +57,9 @@ async function loadI18n() {
   }
 }
 
-// 占位符语法用 {{key}}，避免与用户代码里的 {foo} 冲突
+// 占位符语法 {{key}}；replace 只扫描原模板字符串，params 值内的 {{...}} 不受影响
 function t(key, params) {
-  if (!I18N) return key;   // 未加载 → 返回 key 名
+  if (!I18N) return key;
   let cur = I18N;
   const keys = String(key).split('.');
   for (let i = 0; i < keys.length; i++) {
@@ -68,11 +68,13 @@ function t(key, params) {
   }
   if (typeof cur !== 'string') return key;
   if (!params) return cur;
-  return cur.replace(/\{\{(\w+)\}\}/g, (_, k) => (params[k] !== undefined ? String(params[k]) : '{{' + k + '}}'));
+  return cur.replace(/\{\{(\w+)\}\}/g, function (match, k) {
+    return params[k] !== undefined ? String(params[k]) : match;
+  });
 }
 
 function applyStaticI18n() {
-  if (!I18N) return;   // 未加载 → 不替换，保留 HTML 原文
+  if (!I18N) return;
   document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
   document.querySelectorAll('[data-i18n-html]').forEach(el => { el.innerHTML = t(el.dataset.i18nHtml); });
   document.querySelectorAll('[data-i18n-title]').forEach(el => { el.setAttribute('title', t(el.dataset.i18nTitle)); });
@@ -190,7 +192,7 @@ const AI_PRESETS = {
   deepseek: { label: 'DeepSeek', endpoint: 'https://api.deepseek.com/v1/chat/completions', model: 'deepseek-chat', tools: true, vision: false },
   openai:   { label: 'ChatGPT',  endpoint: 'https://api.openai.com/v1/chat/completions',     model: 'gpt-4o-mini',   tools: true, vision: true },
   gemini:   { label: 'Gemini',   endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', model: 'gemini-2.5-flash', tools: true, vision: true },
-  custom:   { label: '自定义',   endpoint: '', model: '', tools: false, vision: false }
+  custom:   { label: 'custom',   endpoint: '', model: '', tools: false, vision: false }
 };
 
 /* =========================================================
@@ -365,14 +367,14 @@ function sanitizeRename(raw, currentName) {
 /* ---- 7.2 图片压缩 ---- */
 function compressImage(file) {
   return new Promise((resolve, reject) => {
-    if (!file.type || !file.type.startsWith('image/')) { reject(new Error('Not an image')); return; }
-    if (file.size > 20 * 1024 * 1024) { reject(new Error('Over 20MB')); return; }
+    if (!file.type || !file.type.startsWith('image/')) { reject(new Error(t('toast.errNotImage'))); return; }
+    if (file.size > 20 * 1024 * 1024) { reject(new Error(t('toast.errOver20MB'))); return; }
     const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Read failed'));
+    reader.onerror = () => reject(new Error(t('toast.errReadFailed')));
     reader.onload = () => {
       const originalDataURL = reader.result;
       const imgEl = new Image();
-      imgEl.onerror = () => reject(new Error('Image decode failed'));
+      imgEl.onerror = () => reject(new Error(t('toast.errImageDecodeFailed')));
       imgEl.onload = () => {
         try {
           const MAX = 2048;
@@ -578,7 +580,7 @@ imageInput.addEventListener('change', async (e) => {
       const existingNames = new Set(state.uploadedImages.map(i => i.name));
       const safeName = sanitizeImageName(file.name, existingNames);
       state.uploadedImages.push({ name: safeName, dataURL: result.dataURL, selected: true, type: result.type });
-    } catch (err) { showToast(t('toast.uploadFailed', { name: file.name, error: (err && err.message) || 'Error' })); }
+    } catch (err) { showToast(t('toast.uploadFailed', { name: file.name, error: (err && err.message) || t('toast.unknownError') })); }
   }
   btnUploadImage.textContent = originalText; btnUploadImage.classList.remove('is-loading');
   btnUploadImage.disabled = false; imageInput.value = '';
@@ -586,19 +588,37 @@ imageInput.addEventListener('change', async (e) => {
   renderImageList(); saveImagesToDB(); schedulePreview(); updateAIImageBar();
 });
 
-/* ---- 7.7 图片数据序列化 ---- */
-function getImageDataJSON() {
+/* ---- 7.7 图片数据序列化（按需注入） ---- */
+function getReferencedImageNames(code) {
+  // 返回 null = 保守全注入（动态访问或代码为空）；数组 = 仅注入这些图
+  if (!code) return null;
+  const names = new Set();
+  const re = /(?:imageUrl|imageMax|imageMin|UPLOADED_IMAGES)\s*(?:\[\s*['"]([^'"]+)['"]\s*\]|\.(\w+))/g;
+  let m;
+  while ((m = re.exec(code)) !== null) names.add(m[1] || m[2]);
+  // 有 imageUrl[...] 但没有字面量引用 → 可能是动态访问，保守全注入
+  if (names.size === 0 && /\b(?:imageUrl|imageMax|imageMin|UPLOADED_IMAGES)\s*\[/.test(code)) return null;
+  return Array.from(names);
+}
+function getImageDataJSON(code) {
+  const referenced = getReferencedImageNames(code);
   const keyParts = [];
+  if (referenced === null) keyParts.push('ref:*');
+  else keyParts.push('ref:' + referenced.slice().sort().join(','));
   state.uploadedImages.forEach(img => {
-    if (img.selected && img.dataURL) {
-      const head = img.dataURL.slice(22, 54); const tail = img.dataURL.slice(-32);
-      keyParts.push(img.name + '#' + img.dataURL.length + ':' + head + ':' + tail);
-    }
+    if (!img.selected || !img.dataURL) return;
+    if (referenced !== null && referenced.indexOf(img.name) === -1) return;
+    const head = img.dataURL.slice(22, 54); const tail = img.dataURL.slice(-32);
+    keyParts.push(img.name + '#' + img.dataURL.length + ':' + head + ':' + tail);
   });
   const key = keyParts.join('|');
   if (key === state.imageJSONCache.key) return state.imageJSONCache.json;
   const obj = {};
-  state.uploadedImages.forEach(img => { if (img.selected) obj[img.name] = img.dataURL; });
+  state.uploadedImages.forEach(img => {
+    if (!img.selected) return;
+    if (referenced !== null && referenced.indexOf(img.name) === -1) return;
+    obj[img.name] = img.dataURL;
+  });
   const json = escapeScriptClose(JSON.stringify(obj));
   state.imageJSONCache = { key, json };
   return json;
@@ -736,6 +756,7 @@ ${escapeScriptClose(exportCode)}
 }
 
 function buildThreeExportHTML(exportCode) {
+  // 导出场景全加载 loader（用户可能手动编辑 HTML 使用）
   return `<!DOCTYPE html>
 <html>
 <head>
@@ -764,10 +785,115 @@ function buildExportHTML(userCode, engine) {
   return engine === 'three' ? buildThreeExportHTML(exportCode) : buildP5ExportHTML(exportCode);
 }
 
-/* ---- 9.2 运行时 HTML ---- */
+/* ---- 9.2 运行时 HTML 公共片段 ---- */
+function buildRuntimeCommonErrorScript() {
+  return `<script>
+window.addEventListener('error', function (e) {
+  try {
+    parent.postMessage({
+      type: 'code-error',
+      message: e.message || '',
+      filename: e.filename || '',
+      lineno: e.lineno || 0,
+      colno: e.colno || 0
+    }, '*');
+  } catch (_) {}
+}, true);
+window.addEventListener('unhandledrejection', function (e) {
+  try {
+    var reason = e.reason && e.reason.message ? e.reason.message : String(e.reason);
+    parent.postMessage({ type: 'code-error', message: reason, filename: '', lineno: 0, colno: 0 }, '*');
+  } catch (_) {}
+});
+<\/script>`;
+}
+
+function buildRuntimeCommonUserCodeScript(userCodeJSON) {
+  return `<script>
+(function () {
+  var __userCode = ${userCodeJSON};
+  var __blob = new Blob([__userCode], { type: 'text/javascript' });
+  var __url = URL.createObjectURL(__blob);
+  document.write('<' + 'script src="' + __url + '"><' + '/script>');
+  setTimeout(function () { try { URL.revokeObjectURL(__url); } catch (_) {} }, 10000);
+})();
+<\/script>`;
+}
+
+function buildRuntimeCommonRecorderScript() {
+  return `<script>
+var _recorder = null;
+var _chunks = [];
+var _recordMime = '';
+
+function _startRecording() {
+  var canvas = document.querySelector('canvas');
+  if (!canvas) { parent.postMessage({ type: 'record-error', key: 'toast.canvasNotReady' }, '*'); return; }
+  if (!canvas.captureStream || typeof MediaRecorder === 'undefined') { parent.postMessage({ type: 'record-error', key: 'toast.recordingNotSupported' }, '*'); return; }
+  var candidates = ['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'];
+  var mime = '';
+  for (var i = 0; i < candidates.length; i++) { if (MediaRecorder.isTypeSupported(candidates[i])) { mime = candidates[i]; break; } }
+  if (!mime) { parent.postMessage({ type: 'record-error', key: 'toast.noAvailableCodec' }, '*'); return; }
+  _chunks = []; _recordMime = mime;
+  var stream;
+  try { stream = canvas.captureStream(30); _recorder = new MediaRecorder(stream, { mimeType: mime }); }
+  catch (err) { parent.postMessage({ type: 'record-error', key: 'toast.recorderInitFailed', error: err.message }, '*'); return; }
+  _recorder.ondataavailable = function (ev) { if (ev.data && ev.data.size > 0) _chunks.push(ev.data); };
+  _recorder.onstop = function () {
+    var isMP4 = _recordMime.indexOf('mp4') >= 0;
+    var blob = new Blob(_chunks, { type: _recordMime });
+    blob.arrayBuffer().then(function (buf) {
+      try { parent.postMessage({ type: 'record-done', buffer: buf, isMP4: isMP4 }, '*', [buf]); }
+      catch (_) { parent.postMessage({ type: 'record-done', buffer: buf, isMP4: isMP4 }, '*'); }
+    });
+    try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (_) {}
+  };
+  _recorder.start();
+  parent.postMessage({ type: 'record-started' }, '*');
+}
+function _stopRecording() { if (_recorder && _recorder.state !== 'inactive') { try { _recorder.stop(); } catch (_) {} } }
+window.addEventListener('message', function (e) {
+  var cmd = e.data && e.data.type;
+  try { if (cmd === 'record-start') { _startRecording(); } else if (cmd === 'record-stop') { _stopRecording(); } } catch (_) {}
+});
+document.addEventListener('pointerdown', function (e) { try { parent.postMessage({ type: 'outside-click' }, '*'); } catch (_) {} }, { passive: true, capture: true });
+['gesturestart', 'gesturechange', 'gestureend'].forEach(function (evt) {
+  document.addEventListener(evt, function (e) { e.preventDefault(); }, { passive: false });
+});
+document.addEventListener('touchmove', function (e) { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+document.addEventListener('dblclick', function (e) { e.preventDefault(); }, { passive: false });
+<\/script>`;
+}
+
+/* ---- 9.3 three loader 按需加载 ---- */
+function getUsedThreeLoaders(code) {
+  if (!code) return { gltf: false, obj: false, stl: false };
+  return {
+    gltf: /\bGLTFLoader\b/.test(code),
+    obj: /\bOBJLoader\b/.test(code),
+    stl: /\bSTLLoader\b/.test(code)
+  };
+}
+function buildThreeLoaderScripts(code) {
+  const used = getUsedThreeLoaders(code);
+  const scripts = [];
+  if (used.gltf) {
+    scripts.push(`<script src="${THREE_BUFFER_GEOMETRY_UTILS_CDN}" crossorigin="anonymous" onerror="try{parent.postMessage({type:'p5-error',key:'toast.bufferGeometryUtilsLoadFailed'},'*')}catch(_){}"><\/script>`);
+    scripts.push(`<script src="${THREE_GLTF_LOADER_CDN}" crossorigin="anonymous" onerror="try{parent.postMessage({type:'p5-error',key:'toast.gltfLoaderLoadFailed'},'*')}catch(_){}"><\/script>`);
+  }
+  if (used.obj) {
+    scripts.push(`<script src="${THREE_OBJ_LOADER_CDN}" crossorigin="anonymous" onerror="try{parent.postMessage({type:'p5-error',key:'toast.objLoaderLoadFailed'},'*')}catch(_){}"><\/script>`);
+  }
+  if (used.stl) {
+    scripts.push(`<script src="${THREE_STL_LOADER_CDN}" crossorigin="anonymous" onerror="try{parent.postMessage({type:'p5-error',key:'toast.stlLoaderLoadFailed'},'*')}catch(_){}"><\/script>`);
+  }
+  return scripts.join('\n');
+}
+
+/* ---- 9.4 运行时 HTML：p5 ---- */
 function buildP5RuntimeHTML(userCode) {
   const userCodeJSON = escapeScriptClose(JSON.stringify(userCode));
-  const imageDataJSON = getImageDataJSON();
+  const imageDataJSON = getImageDataJSON(userCode);
   const assetsMap = {};
   state.importedAssets.forEach(asset => { assetsMap[asset.name] = asset.url; });
   const resJSON = escapeScriptClose(JSON.stringify(assetsMap));
@@ -779,21 +905,10 @@ function buildP5RuntimeHTML(userCode) {
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>p5.js Sketch</title>
 <style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:transparent;touch-action:none;}canvas{display:block;touch-action:none;}</style>
-<script src="${P5_CDN}" crossorigin="anonymous" onerror="try{parent.postMessage({type:'p5-error',message:'p5.js load failed'},'*')}catch(_){}"><\/script>
+<script src="${P5_CDN}" crossorigin="anonymous" onerror="try{parent.postMessage({type:'p5-error',key:'toast.p5LoadFailed'},'*')}catch(_){}"><\/script>
 </head>
 <body>
-<script>
-window.addEventListener('error', function (e) {
-  try {
-    var msg = e.message || 'Unknown error';
-    if (msg === 'Script error.' && e.filename) msg = 'Cross-origin script error: ' + e.filename;
-    parent.postMessage({ type: 'code-error', message: msg, lineno: e.lineno || 0, colno: e.colno || 0 }, '*');
-  } catch (_) {}
-}, true);
-window.addEventListener('unhandledrejection', function (e) {
-  try { parent.postMessage({ type: 'code-error', message: 'Promise: ' + (e.reason && e.reason.message ? e.reason.message : String(e.reason)) }, '*'); } catch (_) {}
-});
-<\/script>
+${buildRuntimeCommonErrorScript()}
 <script>
 (function () {
   var _images = ${imageDataJSON};
@@ -884,67 +999,20 @@ window.addEventListener('unhandledrejection', function (e) {
   }
 })();
 <\/script>
-<script>
-(function () {
-  var __userCode = ${userCodeJSON};
-  var __blob = new Blob([__userCode], { type: 'text/javascript' });
-  var __url = URL.createObjectURL(__blob);
-  document.write('<' + 'script src="' + __url + '"><' + '/script>');
-  setTimeout(function () { try { URL.revokeObjectURL(__url); } catch (_) {} }, 10000);
-})();
-<\/script>
-<script>
-var _recorder = null;
-var _chunks = [];
-var _recordMime = '';
-
-function _startRecording() {
-  var canvas = document.querySelector('canvas');
-  if (!canvas) { parent.postMessage({ type: 'record-error', message: 'Canvas not ready' }, '*'); return; }
-  if (!canvas.captureStream || typeof MediaRecorder === 'undefined') { parent.postMessage({ type: 'record-error', message: 'Recording not supported' }, '*'); return; }
-  var candidates = ['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'];
-  var mime = '';
-  for (var i = 0; i < candidates.length; i++) { if (MediaRecorder.isTypeSupported(candidates[i])) { mime = candidates[i]; break; } }
-  if (!mime) { parent.postMessage({ type: 'record-error', message: 'No available codec' }, '*'); return; }
-  _chunks = []; _recordMime = mime;
-  var stream;
-  try { stream = canvas.captureStream(30); _recorder = new MediaRecorder(stream, { mimeType: mime }); }
-  catch (err) { parent.postMessage({ type: 'record-error', message: 'Recorder init failed: ' + err.message }, '*'); return; }
-  _recorder.ondataavailable = function (ev) { if (ev.data && ev.data.size > 0) _chunks.push(ev.data); };
-  _recorder.onstop = function () {
-    var isMP4 = _recordMime.indexOf('mp4') >= 0;
-    var blob = new Blob(_chunks, { type: _recordMime });
-    blob.arrayBuffer().then(function (buf) {
-      try { parent.postMessage({ type: 'record-done', buffer: buf, isMP4: isMP4 }, '*', [buf]); }
-      catch (_) { parent.postMessage({ type: 'record-done', buffer: buf, isMP4: isMP4 }, '*'); }
-    });
-    try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (_) {}
-  };
-  _recorder.start();
-  parent.postMessage({ type: 'record-started' }, '*');
-}
-function _stopRecording() { if (_recorder && _recorder.state !== 'inactive') { try { _recorder.stop(); } catch (_) {} } }
-window.addEventListener('message', function (e) {
-  var cmd = e.data && e.data.type;
-  try { if (cmd === 'record-start') { _startRecording(); } else if (cmd === 'record-stop') { _stopRecording(); } } catch (_) {}
-});
-document.addEventListener('pointerdown', function (e) { try { parent.postMessage({ type: 'outside-click' }, '*'); } catch (_) {} }, { passive: true, capture: true });
-['gesturestart', 'gesturechange', 'gestureend'].forEach(function (evt) {
-  document.addEventListener(evt, function (e) { e.preventDefault(); }, { passive: false });
-});
-document.addEventListener('touchmove', function (e) { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
-document.addEventListener('dblclick', function (e) { e.preventDefault(); }, { passive: false });
-<\/script>
+${buildRuntimeCommonUserCodeScript(userCodeJSON)}
+${buildRuntimeCommonRecorderScript()}
 </body>
 </html>`;
 }
 
+/* ---- 9.5 运行时 HTML：three ---- */
 function buildThreeRuntimeHTML(userCode) {
   const userCodeJSON = escapeScriptClose(JSON.stringify(userCode));
-  const imageDataJSON = getImageDataJSON();
+  const imageDataJSON = getImageDataJSON(userCode);
   const assetsMap = {};
   state.importedAssets.forEach(asset => { assetsMap[asset.name] = asset.url; });
   const resJSON = escapeScriptClose(JSON.stringify(assetsMap));
+  const loaderScripts = buildThreeLoaderScripts(userCode);
 
   return `<!DOCTYPE html>
 <html>
@@ -953,26 +1021,12 @@ function buildThreeRuntimeHTML(userCode) {
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>three.js Sketch</title>
 <style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:transparent;touch-action:none;}canvas{display:block;touch-action:none;}</style>
-<script src="${THREE_CDN}" crossorigin="anonymous" onerror="try{parent.postMessage({type:'p5-error',message:'three.js load failed'},'*')}catch(_){}"><\/script>
-<script src="${ORBIT_CONTROLS_CDN}" crossorigin="anonymous" onerror="try{parent.postMessage({type:'p5-error',message:'OrbitControls load failed'},'*')}catch(_){}"><\/script>
-<script src="${THREE_BUFFER_GEOMETRY_UTILS_CDN}" crossorigin="anonymous" onerror="try{parent.postMessage({type:'p5-error',message:'BufferGeometryUtils load failed'},'*')}catch(_){}"><\/script>
-<script src="${THREE_GLTF_LOADER_CDN}" crossorigin="anonymous" onerror="try{parent.postMessage({type:'p5-error',message:'GLTFLoader load failed'},'*')}catch(_){}"><\/script>
-<script src="${THREE_OBJ_LOADER_CDN}" crossorigin="anonymous" onerror="try{parent.postMessage({type:'p5-error',message:'OBJLoader load failed'},'*')}catch(_){}"><\/script>
-<script src="${THREE_STL_LOADER_CDN}" crossorigin="anonymous" onerror="try{parent.postMessage({type:'p5-error',message:'STLLoader load failed'},'*')}catch(_){}"><\/script>
+<script src="${THREE_CDN}" crossorigin="anonymous" onerror="try{parent.postMessage({type:'p5-error',key:'toast.threeLoadFailed'},'*')}catch(_){}"><\/script>
+<script src="${ORBIT_CONTROLS_CDN}" crossorigin="anonymous" onerror="try{parent.postMessage({type:'p5-error',key:'toast.orbitControlsLoadFailed'},'*')}catch(_){}"><\/script>
+${loaderScripts}
 </head>
 <body>
-<script>
-window.addEventListener('error', function (e) {
-  try {
-    var msg = e.message || 'Unknown error';
-    if (msg === 'Script error.' && e.filename) msg = 'Cross-origin script error: ' + e.filename;
-    parent.postMessage({ type: 'code-error', message: msg, lineno: e.lineno || 0, colno: e.colno || 0 }, '*');
-  } catch (_) {}
-}, true);
-window.addEventListener('unhandledrejection', function (e) {
-  try { parent.postMessage({ type: 'code-error', message: 'Promise: ' + (e.reason && e.reason.message ? e.reason.message : String(e.reason)) }, '*'); } catch (_) {}
-});
-<\/script>
+${buildRuntimeCommonErrorScript()}
 <script>
 (function () {
   var _images = ${imageDataJSON};
@@ -999,57 +1053,8 @@ window.addEventListener('unhandledrejection', function (e) {
   }
 })();
 <\/script>
-<script>
-(function () {
-  var __userCode = ${userCodeJSON};
-  var __blob = new Blob([__userCode], { type: 'text/javascript' });
-  var __url = URL.createObjectURL(__blob);
-  document.write('<' + 'script src="' + __url + '"><' + '/script>');
-  setTimeout(function () { try { URL.revokeObjectURL(__url); } catch (_) {} }, 10000);
-})();
-<\/script>
-<script>
-var _recorder = null;
-var _chunks = [];
-var _recordMime = '';
-
-function _startRecording() {
-  var canvas = document.querySelector('canvas');
-  if (!canvas) { parent.postMessage({ type: 'record-error', message: 'Canvas not ready' }, '*'); return; }
-  if (!canvas.captureStream || typeof MediaRecorder === 'undefined') { parent.postMessage({ type: 'record-error', message: 'Recording not supported' }, '*'); return; }
-  var candidates = ['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'];
-  var mime = '';
-  for (var i = 0; i < candidates.length; i++) { if (MediaRecorder.isTypeSupported(candidates[i])) { mime = candidates[i]; break; } }
-  if (!mime) { parent.postMessage({ type: 'record-error', message: 'No available codec' }, '*'); return; }
-  _chunks = []; _recordMime = mime;
-  var stream;
-  try { stream = canvas.captureStream(30); _recorder = new MediaRecorder(stream, { mimeType: mime }); }
-  catch (err) { parent.postMessage({ type: 'record-error', message: 'Recorder init failed: ' + err.message }, '*'); return; }
-  _recorder.ondataavailable = function (ev) { if (ev.data && ev.data.size > 0) _chunks.push(ev.data); };
-  _recorder.onstop = function () {
-    var isMP4 = _recordMime.indexOf('mp4') >= 0;
-    var blob = new Blob(_chunks, { type: _recordMime });
-    blob.arrayBuffer().then(function (buf) {
-      try { parent.postMessage({ type: 'record-done', buffer: buf, isMP4: isMP4 }, '*', [buf]); }
-      catch (_) { parent.postMessage({ type: 'record-done', buffer: buf, isMP4: isMP4 }, '*'); }
-    });
-    try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (_) {}
-  };
-  _recorder.start();
-  parent.postMessage({ type: 'record-started' }, '*');
-}
-function _stopRecording() { if (_recorder && _recorder.state !== 'inactive') { try { _recorder.stop(); } catch (_) {} } }
-window.addEventListener('message', function (e) {
-  var cmd = e.data && e.data.type;
-  try { if (cmd === 'record-start') { _startRecording(); } else if (cmd === 'record-stop') { _stopRecording(); } } catch (_) {}
-});
-document.addEventListener('pointerdown', function (e) { try { parent.postMessage({ type: 'outside-click' }, '*'); } catch (_) {} }, { passive: true, capture: true });
-['gesturestart', 'gesturechange', 'gestureend'].forEach(function (evt) {
-  document.addEventListener(evt, function (e) { e.preventDefault(); }, { passive: false });
-});
-document.addEventListener('touchmove', function (e) { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
-document.addEventListener('dblclick', function (e) { e.preventDefault(); }, { passive: false });
-<\/script>
+${buildRuntimeCommonUserCodeScript(userCodeJSON)}
+${buildRuntimeCommonRecorderScript()}
 </body>
 </html>`;
 }
@@ -1061,7 +1066,7 @@ function buildRuntimeHTML(userCode, isExport = false, engine) {
   return buildP5RuntimeHTML(userCode);
 }
 
-/* ---- 9.3 预览控制 ---- */
+/* ---- 9.6 预览控制 ---- */
 function updatePreview(manual = false) {
   state.isManualRun = manual;
   const code = state.editor ? state.editor.getValue() : buildTemplate();
@@ -1087,7 +1092,7 @@ function postToIframe(type) {
   try { if (previewEl.contentWindow) previewEl.contentWindow.postMessage({ type }, '*'); } catch (_) {}
 }
 
-/* ---- 9.4 缩放 ---- */
+/* ---- 9.7 缩放 ---- */
 function applyStageTransform() {
   previewStage.style.transform = `scale(${state.stageScale})`;
   zoomResetBtn.textContent = Math.round(state.stageScale * 100) + '%';
@@ -1102,7 +1107,7 @@ zoomInBtn.addEventListener('click', () => zoomByButton(1.25));
 zoomOutBtn.addEventListener('click', () => zoomByButton(1 / 1.25));
 zoomResetBtn.addEventListener('click', () => { state.stageScale = 1; applyStageTransform(); });
 
-/* ---- 9.5 预览背景 ---- */
+/* ---- 9.8 预览背景 ---- */
 function setPreviewBg(bg) {
   state.previewBg = bg;
   previewWrap.className = 'preview-wrap bg-' + bg;
@@ -1154,7 +1159,7 @@ function formatCode() {
       state.editor.setCursor({ line: safeLine, ch: safeCh });
     });
     saveDraft();
-  } catch (err) { showToast(t('toast.formatFailed', { error: (err && err.message) || 'Error' })); }
+  } catch (err) { showToast(t('toast.formatFailed', { error: (err && err.message) || t('toast.unknownError') })); }
 }
 function clearCode() {
   if (state.isRecording) { showToast(t('toast.recordingCannotClear')); return; }
@@ -1423,7 +1428,7 @@ function capturePNG() {
     fallbackDownloadBlob(blob, filename);
   } catch (err) {
     if (err && err.name === 'SecurityError') showToast(t('toast.imageCrossOrigin'));
-    else showToast(t('toast.imageSaveFailed', { error: (err && (err.message || err.name)) || 'Error' }));
+    else showToast(t('toast.imageSaveFailed', { error: (err && (err.message || err.name)) || t('toast.unknownError') }));
   }
 }
 function guessMime(filename, fallback) {
@@ -2128,7 +2133,7 @@ async function runConversation(conf, useTools, useVision) {
   for (let round = 0; round < MAX_ROUNDS; round++) {
     const data = await callChatAPI(conf, apiMessages, useTools);
     const msg = data.choices && data.choices[0] && data.choices[0].message;
-    if (!msg) throw new Error('Bad response format');
+    if (!msg) throw new Error(t('toast.aiBadResponse'));
 
     const assistantMsg = { role: 'assistant', content: msg.content || '' };
     if (msg.tool_calls && msg.tool_calls.length) assistantMsg.tool_calls = msg.tool_calls;
@@ -2275,7 +2280,7 @@ async function sendAIMessage(customPrompt) {
     if (lastErr && lastErr.isTimeout) {
       appendAIMsg('error', lastErr.message);
     } else {
-      const errMsg = lastErr ? (lastErr.message || 'Unknown error') : t('toast.aiNoCodeReturned');
+      const errMsg = lastErr ? (lastErr.message || t('toast.unknownError')) : t('toast.aiNoCodeReturned');
       appendAIMsg('error', t('toast.aiRequestFailed', { error: errMsg }));
     }
   }
@@ -2308,19 +2313,36 @@ window.addEventListener('message', e => {
   const d = e.data;
   if (!d) return;
   if (e.source !== previewEl.contentWindow) return;
+
   if (d.type === 'outside-click') { closeAllMenus(); blurActiveElement(); return; }
-  if (d.type === 'p5-error') { showToast(d.message || t('toast.libraryLoadFailed')); return; }
+
+  if (d.type === 'p5-error') {
+    if (d.key) showToast(t(d.key));
+    else showToast(d.message || t('toast.libraryLoadFailed'));
+    return;
+  }
+
   if (d.type === 'code-error') {
+    let message = d.message || '';
+    if (message === 'Script error.' && d.filename) {
+      message = t('toast.crossOriginScriptError') + d.filename;
+    }
+    if (!message && d.filename) message = t('toast.crossOriginScriptError') + d.filename;
+    if (!message) message = t('toast.unknownError');
     if (state.isManualRun) {
-      state.pendingError = { line: d.lineno || 1, message: d.message || 'Unknown error' };
-      errorModalText.textContent = t('label.errorLinePrefix', { line: state.pendingError.line, message: state.pendingError.message });
+      state.pendingError = { line: d.lineno || 1, message: message };
+      errorModalText.textContent = t('label.errorLinePrefix', { line: state.pendingError.line, message: message });
       errorModal.hidden = false;
     } else {
-      console.warn('[auto preview error]', d.message, d.lineno ? 'line:' + d.lineno : '');
+      console.warn('[auto preview error]', message, d.lineno ? 'line:' + d.lineno : '');
     }
     return;
   }
-  if (d.type === 'record-started') { state.isRecording = true; setEditorReadOnly(true); updateRecordButton(); showToast(t('toast.recordingStarted')); }
+
+  if (d.type === 'record-started') {
+    state.isRecording = true; setEditorReadOnly(true); updateRecordButton();
+    showToast(t('toast.recordingStarted'));
+  }
   else if (d.type === 'record-done') {
     state.isRecording = false; setEditorReadOnly(false);
     if (!(d.buffer instanceof ArrayBuffer)) return;
@@ -2334,9 +2356,15 @@ window.addEventListener('message', e => {
         if (result === 'failed') showToast(t('toast.recordingSavePrompt', { action: isMP4 ? t('btn.downloadMp4') : t('btn.downloadWebm') }));
       }
     });
-  } else if (d.type === 'record-error') {
+  }
+  else if (d.type === 'record-error') {
     state.isRecording = false; setEditorReadOnly(false); updateRecordButton();
-    showToast(t('toast.recordingFailed', { error: d.message || 'Unknown error' }));
+    if (d.key) {
+      const msg = d.error !== undefined ? t(d.key, { error: d.error }) : t(d.key);
+      showToast(msg);
+    } else {
+      showToast(d.message || t('toast.unknownError'));
+    }
   }
 });
 
