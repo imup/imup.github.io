@@ -132,7 +132,8 @@ const state = {
   posterOriginCode: "",
   posterOriginCursor: null,
   posterState: null,
-  posterEngine: null
+  posterEngine: null,
+  posterExporting: false
 };
 
 /* ★ 新增：海报常量 */
@@ -1348,6 +1349,7 @@ function exitPosterMode() {
 async function handleGeneratePoster() {
   closeAllMenus();
   if (state.isRecording) { showToast("录制中，无法生成海报"); return; }
+  state.posterExporting = true;          // ★ 标记：导出期间跳过全局 svg-done 下载
   try {
     showToast("正在导出图案…");
     const svg = await exportSVGFromIframe();
@@ -1365,6 +1367,8 @@ async function handleGeneratePoster() {
   } catch (err) {
     console.error(err);
     showToast("海报生成失败：" + (err && err.message || "未知错误"), true);
+  } finally {
+    state.posterExporting = false;       // ★ 无论成功失败都重置（防止标志位泄漏）
   }
 }
 
@@ -2201,6 +2205,8 @@ window.addEventListener('message', e => {
     state.isRecording = false; setEditorReadOnly(false); updateRecordButton();
     showToast('录制失败：' + (d.message || '未知错误'));
   } else if (d.type === 'svg-done') {
+    /* ★ 新增：海报导出期间（handleGeneratePoster 内部消费），跳过下载 */
+    if (state.posterExporting) return;
     const svg = d.svg || '';
     const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
     const filename = timestampFilename('sketch', 'svg');
