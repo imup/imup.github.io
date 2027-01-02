@@ -1111,6 +1111,8 @@ body {
 
 /* ============ 视窗操作区：图案模式 / 海报模式 互斥切换 ============ */
 .view-controls[data-mode="pattern"] [data-show="poster"] { display: none !important; }
+.view-controls[data-mode="poster"]  [data-show="pattern"] { display: none !important; }
+/* ★ 修复：海报模式时，显示 data-show="poster" 控件（覆盖 hidden 属性） */
 .view-controls[data-mode="poster"] [data-show="poster"] {
   display: flex !important;
 }
