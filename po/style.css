@@ -1073,7 +1073,12 @@ body {
 }
 
 
-/* ★ 海报容器 */
+/* ============================================================
+   ★ 海报功能（Paper 编辑器移植自 Book of Shapes）
+   位置：style.css 末尾
+   ============================================================ */
+
+/* ============ 海报容器 ============ */
 #posterContainer {
   position: absolute;
   inset: 0;
@@ -1082,7 +1087,6 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
   padding: 16px;
   background: #1a1a1a;
   overflow: auto;
@@ -1101,42 +1105,47 @@ body {
   max-width: 100%;
   max-height: 100%;
   height: auto;
-  box-shadow: 0 6px 32px rgba(0,0,0,0.5);
+  box-shadow: 0 6px 32px rgba(0, 0, 0, 0.5);
   background: #fff;
 }
 
-#posterControls {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 0;
-}
-#posterControls button {
-  padding: 6px 14px;
-  border: 1px solid rgba(255,255,255,0.25);
-  background: rgba(255,255,255,0.08);
-  color: #eaeaea;
+/* ============ 视窗操作区：图案模式 / 海报模式 互斥切换 ============ */
+.view-controls[data-mode="pattern"] [data-show="poster"] { display: none !important; }
+.view-controls[data-mode="poster"]  [data-show="pattern"] { display: none !important; }
+
+/* ============ 海报模式按钮样式 ============ */
+#btnPosterRecolour,
+#btnPosterClose,
+#btnPosterPrev,
+#btnPosterNext {
+  padding: 6px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: transparent;
+  color: inherit;
   border-radius: 4px;
   cursor: pointer;
-  font-size: 13px;
-  transition: background .15s, opacity .15s;
+  font-size: 12px;
+  transition: background 0.15s;
+  white-space: nowrap;
 }
-#posterControls button:hover { background: rgba(255,255,255,0.18); }
-#posterControls button:disabled { opacity: .35; cursor: not-allowed; }
+#btnPosterRecolour:hover,
+#btnPosterClose:hover,
+#btnPosterPrev:hover,
+#btnPosterNext:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
 
 #posterSeed {
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
   font-size: 12px;
-  opacity: .55;
-  min-width: 110px;
-  text-align: center;
-  color: #eaeaea;
+  opacity: 0.7;
+  padding: 0 6px;
+  white-space: nowrap;
 }
 
-/* 通用：disabled 视觉 */
+/* ============ 通用：disabled 视觉 ============ */
 button:disabled {
-  opacity: .35;
+  opacity: 0.35;
   cursor: not-allowed;
   pointer-events: none;
 }
