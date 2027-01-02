@@ -90,6 +90,8 @@ const btnPosterPrev = $('btnPosterPrev');
 const btnPosterNext = $('btnPosterNext');
 const btnPosterRecolour = $('btnPosterRecolour');
 const btnPosterClose = $('btnPosterClose');
+/* ★ 新增：视窗操作区（图案/海报模式 data-mode 就地切换） */
+const viewControls = $('viewControls');
 
 const state = {
   editor: null,
@@ -136,10 +138,11 @@ const state = {
   posterExporting: false
 };
 
-/* ★ 新增：海报常量 */
-const POSTER_PATTERN_TAGS = ["grid"];
-const POSTER_PATTERN_ART = "figur";
+/* ★ 新增：海报常量（可按需调整） */
+const POSTER_PATTERN_TAGS = ["grid"];   // 影响 roll 的 placement；radial 偏 frei
+const POSTER_PATTERN_ART  = "figur";    // "figur"（有轮廓）| "flaeche"（铺满）
 const POSTER_FONT_URL = "https://cdn.jsdelivr.net/npm/@fontsource-variable/geist@5.2.8/files/geist-latin-wght-normal.woff2";
+
 const PATTERN_ONLY_BTNS = [
   "btnRun", "btnSave", "btnSavePNG", "btnSaveSVG",
   "btnRecordMP4", "btnFormat", "btnClearCode", "btnReset",
@@ -1320,6 +1323,9 @@ function enterPosterMode() {
   if (btnPoster) btnPoster.disabled = true;
   if (btnPosterDownload) btnPosterDownload.hidden = false;
 
+  /* ★ 视窗操作区切换为海报模式（data-mode=poster） */
+  if (viewControls) viewControls.setAttribute('data-mode', 'poster');
+
   closeAllMenus();
 }
 
@@ -1341,6 +1347,9 @@ function exitPosterMode() {
   if (btnPoster) btnPoster.disabled = false;
   if (btnPosterDownload) btnPosterDownload.hidden = true;
 
+  /* ★ 视窗操作区切换回图案模式（data-mode=pattern） */
+  if (viewControls) viewControls.setAttribute('data-mode', 'pattern');
+
   state.posterState = null;
   state.posterOriginCode = "";
   state.posterOriginCursor = null;
@@ -1349,7 +1358,7 @@ function exitPosterMode() {
 async function handleGeneratePoster() {
   closeAllMenus();
   if (state.isRecording) { showToast("录制中，无法生成海报"); return; }
-  state.posterExporting = true;          // ★ 标记：导出期间跳过全局 svg-done 下载
+  state.posterExporting = true;          /* ★ 标记：导出期间跳过全局 svg-done 下载 */
   try {
     showToast("正在导出图案…");
     const svg = await exportSVGFromIframe();
@@ -1368,7 +1377,7 @@ async function handleGeneratePoster() {
     console.error(err);
     showToast("海报生成失败：" + (err && err.message || "未知错误"), true);
   } finally {
-    state.posterExporting = false;       // ★ 无论成功失败都重置（防止标志位泄漏）
+    state.posterExporting = false;       /* ★ 无论成功失败都重置（防标志位泄漏） */
   }
 }
 
@@ -2205,7 +2214,7 @@ window.addEventListener('message', e => {
     state.isRecording = false; setEditorReadOnly(false); updateRecordButton();
     showToast('录制失败：' + (d.message || '未知错误'));
   } else if (d.type === 'svg-done') {
-    /* ★ 新增：海报导出期间（handleGeneratePoster 内部消费），跳过下载 */
+    /* ★ 新增：海报导出期间跳过全局 svg-done 下载（防止弹保存对话框） */
     if (state.posterExporting) return;
     const svg = d.svg || '';
     const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
@@ -2256,7 +2265,7 @@ function init() {
   const savedCode = loadDraft();
   state.editor.setValue(savedCode != null ? savedCode : buildTemplate());
   state.editor.on('change', () => {
-    /* ★ 新增：海报模式（SVG）时不存草稿、不自动预览 */
+    /* ★ 海报模式（SVG）时不存草稿、不自动预览 */
     if (state.posterMode) return;
     clearTimeout(state.inputTimer);
     state.inputTimer = setTimeout(() => { saveDraft(); schedulePreview(); }, 500);
