@@ -1111,7 +1111,9 @@ body {
 
 /* ============ 视窗操作区：图案模式 / 海报模式 互斥切换 ============ */
 .view-controls[data-mode="pattern"] [data-show="poster"] { display: none !important; }
-.view-controls[data-mode="poster"]  [data-show="pattern"] { display: none !important; }
+.view-controls[data-mode="poster"] [data-show="poster"] {
+  display: flex !important;
+}
 
 /* ============ 海报模式按钮样式 ============ */
 #btnPosterRecolour,
