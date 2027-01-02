@@ -8,75 +8,6 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/theme/material-darker.min.css" />
 
 <link rel="stylesheet" href="style.css" />
-
-<!-- ★ 海报功能 CSS（可移到 style.css） -->
-<style>
-#posterContainer {
-  position: absolute;
-  inset: 0;
-  z-index: 5;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 16px;
-  background: #1a1a1a;
-  overflow: auto;
-}
-#posterContainer[hidden] { display: none; }
-
-#posterCanvas {
-  flex: 1 1 auto;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  min-height: 0;
-}
-#posterCanvas svg {
-  max-width: 100%;
-  max-height: 100%;
-  height: auto;
-  box-shadow: 0 6px 32px rgba(0, 0, 0, 0.5);
-  background: #fff;
-}
-
-#posterControls {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 0;
-}
-#posterControls button {
-  padding: 6px 14px;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  background: rgba(255, 255, 255, 0.08);
-  color: #eaeaea;
-  border-radius: 4px;
-  cursor: pointer;
-  font-size: 13px;
-  transition: background 0.15s, opacity 0.15s;
-}
-#posterControls button:hover { background: rgba(255, 255, 255, 0.18); }
-#posterControls button:disabled { opacity: 0.35; cursor: not-allowed; }
-
-#posterSeed {
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
-  font-size: 12px;
-  opacity: 0.55;
-  min-width: 110px;
-  text-align: center;
-  color: #eaeaea;
-}
-
-button:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
-  pointer-events: none;
-}
-</style>
 </head>
 <body>
 
@@ -88,16 +19,9 @@ button:disabled {
       <iframe id="preview" sandbox="allow-scripts allow-same-origin allow-downloads" title="Paper.js 预览"></iframe>
     </div>
 
-    <!-- ★ 新增：海报容器（默认隐藏，海报模式时显示） -->
+    <!-- ★ 海报容器（只剩画布，操作按钮在 view-controls 里） -->
     <div id="posterContainer" hidden>
       <div id="posterCanvas"></div>
-      <div id="posterControls">
-        <button id="btnPosterPrev" type="button" title="上一张">←</button>
-        <span id="posterSeed"></span>
-        <button id="btnPosterNext" type="button" title="下一张">→</button>
-        <button id="btnPosterRecolour" type="button">Recolour</button>
-        <button id="btnPosterClose" type="button">返回图案</button>
-      </div>
     </div>
 
     <div class="preview-menu-wrap">
@@ -107,7 +31,7 @@ button:disabled {
         <button class="menu__item" id="btnSavePNG" type="button" role="menuitem">保存 PNG</button>
         <button class="menu__item" id="btnSaveSVG" type="button" role="menuitem">保存 SVG</button>
         <div class="menu__sep"></div>
-        <!-- ★ 新增：生成海报 / 下载海报 SVG -->
+        <!-- ★ 生成海报 / 下载海报 SVG -->
         <button class="menu__item" id="btnPoster" type="button" role="menuitem">生成海报</button>
         <button class="menu__item" id="btnPosterDownload" type="button" role="menuitem" hidden>下载海报 SVG</button>
         <div class="menu__sep"></div>
@@ -118,16 +42,26 @@ button:disabled {
       </div>
     </div>
 
-    <div class="view-controls">
-      <div class="bg-switcher" role="group" aria-label="预览背景">
+    <!-- ★ 视窗操作区：图案模式 / 海报模式 就地切换（data-mode 控制） -->
+    <div class="view-controls" id="viewControls" data-mode="pattern">
+      <!-- 图案模式：背景三选 + 缩放三键 -->
+      <div class="bg-switcher" role="group" aria-label="预览背景" data-show="pattern">
         <button class="bg-btn is-active" data-bg="checker" type="button" title="棋盘格背景" aria-label="棋盘格背景"></button>
         <button class="bg-btn" data-bg="white" type="button" title="白色背景" aria-label="白色背景"></button>
         <button class="bg-btn" data-bg="dark" type="button" title="深色背景" aria-label="深色背景"></button>
       </div>
-      <span class="view-controls__sep"></span>
-      <button class="zoom-btn" id="zoomOut" type="button" title="缩小" aria-label="缩小">−</button>
-      <button class="zoom-label" id="zoomReset" type="button" title="重置为 100%">100%</button>
-      <button class="zoom-btn" id="zoomIn" type="button" title="放大" aria-label="放大">+</button>
+      <span class="view-controls__sep" data-show="pattern"></span>
+      <button class="zoom-btn" id="zoomOut" type="button" title="缩小" aria-label="缩小" data-show="pattern">−</button>
+      <button class="zoom-label" id="zoomReset" type="button" title="重置为 100%" data-show="pattern">100%</button>
+      <button class="zoom-btn" id="zoomIn" type="button" title="放大" aria-label="放大" data-show="pattern">+</button>
+
+      <!-- 海报模式：Recolour + 返回图案 | ← seed → -->
+      <button id="btnPosterRecolour" type="button" data-show="poster" hidden>Recolour</button>
+      <button id="btnPosterClose" type="button" data-show="poster" hidden>返回图案</button>
+      <span class="view-controls__sep" data-show="poster" hidden></span>
+      <button id="btnPosterPrev" type="button" title="上一张" data-show="poster" hidden>←</button>
+      <span id="posterSeed" data-show="poster" hidden></span>
+      <button id="btnPosterNext" type="button" title="下一张" data-show="poster" hidden>→</button>
     </div>
   </section>
 
@@ -287,7 +221,7 @@ button:disabled {
 <script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/mode/xml/xml.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/js-beautify@1.15.1/js/lib/beautify.min.js"></script>
 
-<!-- ★ 主脚本外链（原内嵌 IIFE + 新增海报函数） -->
+<!-- ★ 主脚本外链 -->
 <script src="script.js"></script>
 </body>
 </html>
