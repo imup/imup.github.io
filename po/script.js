@@ -139,7 +139,7 @@ const state = {
 /* ★ 新增：海报常量 */
 const POSTER_PATTERN_TAGS = ["grid"];
 const POSTER_PATTERN_ART = "figur";
-const POSTER_FONT_URL = "./GeistVariable.woff2";
+const POSTER_FONT_URL = "https://cdn.jsdelivr.net/npm/@fontsource-variable/geist@5.2.8/files/geist-latin-wght-normal.woff2";
 const PATTERN_ONLY_BTNS = [
   "btnRun", "btnSave", "btnSavePNG", "btnSaveSVG",
   "btnRecordMP4", "btnFormat", "btnClearCode", "btnReset",
